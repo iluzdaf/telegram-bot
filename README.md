@@ -35,7 +35,13 @@ To find a private or group chat ID, send this command to the bot:
 /chatid
 ```
 
-Then deploy with only the approved chats:
+Store the allowed chat IDs in 1Password:
+
+- Vault: `Development`
+- Item: `Telegram Allowed Chat IDs`
+- Field: `allowed_chat_ids`
+
+The deployment script reads that field by default. To override it for one deploy:
 
 ```bash
 ALLOWED_CHAT_IDS="123456789,-1001234567890" ./scripts/deploy-cloud-run.sh
@@ -49,12 +55,14 @@ Suggested item names:
 
 - `Telegram Bot Token`
 - `Telegram Webhook Secret`
+- `Telegram Allowed Chat IDs`
 
 Example retrieval for deployment:
 
 ```bash
 export TELEGRAM_BOT_TOKEN="$(op read 'op://Development/Telegram Bot Token/credential')"
 export WEBHOOK_SECRET="$(op read 'op://Development/Telegram Webhook Secret/credential')"
+export ALLOWED_CHAT_IDS="$(op read 'op://Development/Telegram Allowed Chat IDs/allowed_chat_ids')"
 ```
 
 ## Cloud Run Deploy
