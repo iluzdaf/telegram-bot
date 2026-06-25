@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from telegram_bot.features.video_transcription import VideoTranscriptionFeature
+from telegram_bot.text import split_telegram_text
+
+
+class FakeTranscriber:
+    def __init__(self, transcript: str = "hello world", fail: bool = False) -> None:
+        self.transcript = transcript
+        self.fail = fail
+        self.paths: list[Path] = []
+
+    async def transcribe(self, media_path: Path) -> str:
+        self.paths.append(media_path)
+        if self.fail:
+            raise RuntimeError("transcription failed")
+        return self.transcript
+
+
+class FakeTelegramFile:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    async def download_to_drive(self, custom_path: Path) -> None:
+        if self.fail:
+            raise RuntimeError("download failed")
+        custom_path.write_bytes(b"fake-video")
+
+
+class FakeBot:
+    def __init__(self, telegram_file: FakeTelegramFile) -> None:
+        self.telegram_file = telegram_file
+
+    async def get_file(self, file_id: str) -> FakeTelegramFile:
+        assert file_id == "file-123"
+        return self.telegram_file
+
+
+class FakeMessage:
+    def __init__(self, video_note: object | None) -> None:
+        self.video_note = video_note
+        self.replies: list[str] = []
+
+    async def reply_text(self, text: str) -> None:
+        self.replies.append(text)
+
+
+@pytest.mark.asyncio
+async def test_transcribes_video_note(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(effective_message=message)
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    transcriber = FakeTranscriber("a useful transcript")
+
+    await VideoTranscriptionFeature(transcriber, tmp_path).handle_update(update, context)
+
+    assert message.replies == ["a useful transcript"]
+    assert len(transcriber.paths) == 1
+    assert not transcriber.paths[0].exists()
+
+
+@pytest.mark.asyncio
+async def test_ignores_non_video_note_messages(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=None)
+    update = SimpleNamespace(effective_message=message)
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+
+    await VideoTranscriptionFeature(FakeTranscriber(), tmp_path).handle_update(
+        update, context
+    )
+
+    assert message.replies == []
+
+
+@pytest.mark.asyncio
+async def test_replies_on_download_failure(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(effective_message=message)
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile(fail=True)))
+
+    await VideoTranscriptionFeature(FakeTranscriber(), tmp_path).handle_update(
+        update, context
+    )
+
+    assert message.replies == ["Sorry, I couldn't transcribe that message."]
+
+
+@pytest.mark.asyncio
+async def test_replies_on_transcription_failure(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(effective_message=message)
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+
+    await VideoTranscriptionFeature(FakeTranscriber(fail=True), tmp_path).handle_update(
+        update, context
+    )
+
+    assert message.replies == ["Sorry, I couldn't transcribe that message."]
+
+
+def test_split_telegram_text_chunks_long_transcripts() -> None:
+    text = "alpha " * 900
+
+    chunks = split_telegram_text(text, limit=100)
+
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 100 for chunk in chunks)
+    assert " ".join(chunks).replace("  ", " ") == text.strip()

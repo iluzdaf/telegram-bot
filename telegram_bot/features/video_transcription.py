@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from telegram import Update
+from telegram.ext import ContextTypes
+
+from telegram_bot.text import split_telegram_text
+from telegram_bot.transcriber import Transcriber
+
+logger = logging.getLogger(__name__)
+
+
+class VideoTranscriptionFeature:
+    def __init__(self, transcriber: Transcriber, tmp_dir: str | Path) -> None:
+        self.transcriber = transcriber
+        self.tmp_dir = Path(tmp_dir)
+
+    async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = update.effective_message
+        if message is None or message.video_note is None:
+            return
+
+        media_path: Path | None = None
+        try:
+            self.tmp_dir.mkdir(parents=True, exist_ok=True)
+            telegram_file = await context.bot.get_file(message.video_note.file_id)
+            with NamedTemporaryFile(
+                suffix=".mp4",
+                prefix="telegram-media-",
+                dir=self.tmp_dir,
+                delete=False,
+            ) as tmp_file:
+                media_path = Path(tmp_file.name)
+
+            await telegram_file.download_to_drive(custom_path=media_path)
+            transcript = await self.transcriber.transcribe(media_path)
+            for chunk in split_telegram_text(transcript):
+                await message.reply_text(chunk)
+        except Exception:
+            logger.exception("Failed to transcribe Telegram message")
+            await message.reply_text("Sorry, I couldn't transcribe that message.")
+        finally:
+            if media_path is not None:
+                media_path.unlink(missing_ok=True)
+
