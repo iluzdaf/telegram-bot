@@ -29,7 +29,7 @@ def create_app(
         compute_type=settings.whisper_compute_type,
         download_root=settings.whisper_cache_dir,
     )
-    bot = TelegramBot(whisper, settings.tmp_dir)
+    bot = TelegramBot(whisper, settings.tmp_dir, settings.allowed_chat_ids)
     telegram_app = Application.builder().token(settings.telegram_bot_token).build()
     bot.register_handlers(telegram_app)
 

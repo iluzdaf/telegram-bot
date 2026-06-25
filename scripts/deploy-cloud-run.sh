@@ -19,6 +19,7 @@ chmod 600 "${ENV_FILE}"
   printf 'WHISPER_MODEL_NAME: "small"\n'
   printf 'WHISPER_DEVICE: "cpu"\n'
   printf 'WHISPER_COMPUTE_TYPE: "int8"\n'
+  printf 'ALLOWED_CHAT_IDS: "%s"\n' "${ALLOWED_CHAT_IDS:-}"
 } > "${ENV_FILE}"
 
 gcloud run deploy "${SERVICE_NAME}" \

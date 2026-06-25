@@ -53,11 +53,16 @@ class FakeMessage:
 @pytest.mark.asyncio
 async def test_transcribes_video_note(tmp_path: Path) -> None:
     message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
-    update = SimpleNamespace(effective_message=message)
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
     context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
     transcriber = FakeTranscriber("a useful transcript")
 
-    await VideoTranscriptionFeature(transcriber, tmp_path).handle_update(update, context)
+    await VideoTranscriptionFeature(transcriber, tmp_path, frozenset()).handle_update(
+        update, context
+    )
 
     assert message.replies == ["a useful transcript"]
     assert len(transcriber.paths) == 1
@@ -67,25 +72,55 @@ async def test_transcribes_video_note(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_ignores_non_video_note_messages(tmp_path: Path) -> None:
     message = FakeMessage(video_note=None)
-    update = SimpleNamespace(effective_message=message)
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
     context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
 
-    await VideoTranscriptionFeature(FakeTranscriber(), tmp_path).handle_update(
-        update, context
-    )
+    await VideoTranscriptionFeature(
+        FakeTranscriber(),
+        tmp_path,
+        frozenset(),
+    ).handle_update(update, context)
 
     assert message.replies == []
 
 
 @pytest.mark.asyncio
+async def test_ignores_video_note_from_unallowed_chat(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=999),
+    )
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    transcriber = FakeTranscriber("a useful transcript")
+
+    await VideoTranscriptionFeature(
+        transcriber,
+        tmp_path,
+        frozenset({123}),
+    ).handle_update(update, context)
+
+    assert message.replies == []
+    assert transcriber.paths == []
+
+
+@pytest.mark.asyncio
 async def test_replies_on_download_failure(tmp_path: Path) -> None:
     message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
-    update = SimpleNamespace(effective_message=message)
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
     context = SimpleNamespace(bot=FakeBot(FakeTelegramFile(fail=True)))
 
-    await VideoTranscriptionFeature(FakeTranscriber(), tmp_path).handle_update(
-        update, context
-    )
+    await VideoTranscriptionFeature(
+        FakeTranscriber(),
+        tmp_path,
+        frozenset({123}),
+    ).handle_update(update, context)
 
     assert message.replies == ["Sorry, I couldn't transcribe that message."]
 
@@ -93,12 +128,17 @@ async def test_replies_on_download_failure(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_replies_on_transcription_failure(tmp_path: Path) -> None:
     message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
-    update = SimpleNamespace(effective_message=message)
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
     context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
 
-    await VideoTranscriptionFeature(FakeTranscriber(fail=True), tmp_path).handle_update(
-        update, context
-    )
+    await VideoTranscriptionFeature(
+        FakeTranscriber(fail=True),
+        tmp_path,
+        frozenset({123}),
+    ).handle_update(update, context)
 
     assert message.replies == ["Sorry, I couldn't transcribe that message."]
 

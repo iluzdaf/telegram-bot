@@ -14,13 +14,21 @@ logger = logging.getLogger(__name__)
 
 
 class VideoTranscriptionFeature:
-    def __init__(self, transcriber: Transcriber, tmp_dir: str | Path) -> None:
+    def __init__(
+        self,
+        transcriber: Transcriber,
+        tmp_dir: str | Path,
+        allowed_chat_ids: frozenset[int],
+    ) -> None:
         self.transcriber = transcriber
         self.tmp_dir = Path(tmp_dir)
+        self.allowed_chat_ids = allowed_chat_ids
 
     async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
         if message is None or message.video_note is None:
+            return
+        if not self._is_allowed(update):
             return
 
         media_path: Path | None = None
@@ -46,3 +54,9 @@ class VideoTranscriptionFeature:
             if media_path is not None:
                 media_path.unlink(missing_ok=True)
 
+    def _is_allowed(self, update: Update) -> bool:
+        if not self.allowed_chat_ids:
+            return True
+
+        chat = update.effective_chat
+        return chat is not None and chat.id in self.allowed_chat_ids

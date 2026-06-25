@@ -14,6 +14,7 @@ Runtime environment variables:
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
 - `TMP_DIR`: defaults to `/tmp/telegram-bot`.
 - `LOG_LEVEL`: defaults to `INFO`.
+- `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.
 - `PORT`: defaults to `8080`.
 
 Keep local secrets in `.env`; it is gitignored. Production secrets should be retrieved locally from 1Password and injected into Cloud Run environment variables during deploy.
@@ -27,6 +28,18 @@ UV_CACHE_DIR=.uv-cache uv run python -m telegram_bot.main
 ```
 
 The first transcription loads/downloads the Whisper model and can take a while.
+
+To find a private or group chat ID, send this command to the bot:
+
+```text
+/chatid
+```
+
+Then deploy with only the approved chats:
+
+```bash
+ALLOWED_CHAT_IDS="123456789,-1001234567890" ./scripts/deploy-cloud-run.sh
+```
 
 ## 1Password Setup
 
