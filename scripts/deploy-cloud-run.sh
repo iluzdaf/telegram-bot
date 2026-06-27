@@ -30,6 +30,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --allow-unauthenticated \
   --memory 2Gi \
   --cpu 1 \
+  --no-cpu-throttling \
   --env-vars-file "${ENV_FILE}"
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --region "${REGION}" --format 'value(status.url)')"

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
-from telegram_bot.app import create_app
+from telegram_bot.app import RecentlySeenUpdateIds, create_app
 from telegram_bot.config import Settings
 
 
@@ -39,3 +40,14 @@ def test_rejects_wrong_webhook_secret() -> None:
         response = client.post("/webhook/wrong", json={"update_id": 1})
 
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_recently_seen_update_ids_suppresses_duplicates() -> None:
+    seen_update_ids = RecentlySeenUpdateIds(max_size=2)
+
+    assert await seen_update_ids.mark_if_new(1) is True
+    assert await seen_update_ids.mark_if_new(1) is False
+    assert await seen_update_ids.mark_if_new(2) is True
+    assert await seen_update_ids.mark_if_new(3) is True
+    assert await seen_update_ids.mark_if_new(1) is True

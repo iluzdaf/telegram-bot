@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 
 class VideoTranscriptionFeature:
     MEDIA_FIELDS = ("video_note", "voice")
+    MEDIA_SUFFIXES = {
+        "video_note": ".mp4",
+        "voice": ".ogg",
+    }
 
     def __init__(
         self,
@@ -31,8 +35,8 @@ class VideoTranscriptionFeature:
         if message is None:
             return
 
-        media = self._get_media(message)
-        if media is None:
+        media_field, media = self._get_media(message)
+        if media_field is None or media is None:
             return
         if not self._is_allowed(update):
             return
@@ -42,7 +46,7 @@ class VideoTranscriptionFeature:
             self.tmp_dir.mkdir(parents=True, exist_ok=True)
             telegram_file = await context.bot.get_file(media.file_id)
             with NamedTemporaryFile(
-                suffix=".mp4",
+                suffix=self.MEDIA_SUFFIXES[media_field],
                 prefix="telegram-media-",
                 dir=self.tmp_dir,
                 delete=False,
@@ -52,10 +56,18 @@ class VideoTranscriptionFeature:
             await telegram_file.download_to_drive(custom_path=media_path)
             transcript = await self.transcriber.transcribe(media_path)
             for chunk in split_telegram_text(transcript):
-                await message.reply_text(chunk)
+                await message.reply_text(
+                    chunk,
+                    reply_to_message_id=message.message_id,
+                    allow_sending_without_reply=True,
+                )
         except Exception:
             logger.exception("Failed to transcribe Telegram message")
-            await message.reply_text("Sorry, I couldn't transcribe that message.")
+            await message.reply_text(
+                "Sorry, I couldn't transcribe that message.",
+                reply_to_message_id=message.message_id,
+                allow_sending_without_reply=True,
+            )
         finally:
             if media_path is not None:
                 media_path.unlink(missing_ok=True)
@@ -67,9 +79,9 @@ class VideoTranscriptionFeature:
         chat = update.effective_chat
         return chat is not None and chat.id in self.allowed_chat_ids
 
-    def _get_media(self, message: object) -> object | None:
+    def _get_media(self, message: object) -> tuple[str | None, object | None]:
         for field in self.MEDIA_FIELDS:
             media = getattr(message, field, None)
             if media is not None:
-                return media
-        return None
+                return field, media
+        return None, None

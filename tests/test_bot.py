@@ -49,10 +49,13 @@ class FakeMessage:
     ) -> None:
         self.video_note = video_note
         self.voice = voice
+        self.message_id = 456
         self.replies: list[str] = []
+        self.reply_kwargs: list[dict[str, object]] = []
 
-    async def reply_text(self, text: str) -> None:
+    async def reply_text(self, text: str, **kwargs: object) -> None:
         self.replies.append(text)
+        self.reply_kwargs.append(kwargs)
 
 
 @pytest.mark.asyncio
@@ -70,7 +73,14 @@ async def test_transcribes_video_note(tmp_path: Path) -> None:
     )
 
     assert message.replies == ["a useful transcript"]
+    assert message.reply_kwargs == [
+        {
+            "reply_to_message_id": 456,
+            "allow_sending_without_reply": True,
+        }
+    ]
     assert len(transcriber.paths) == 1
+    assert transcriber.paths[0].suffix == ".mp4"
     assert not transcriber.paths[0].exists()
 
 
@@ -89,7 +99,14 @@ async def test_transcribes_voice_message(tmp_path: Path) -> None:
     )
 
     assert message.replies == ["voice transcript"]
+    assert message.reply_kwargs == [
+        {
+            "reply_to_message_id": 456,
+            "allow_sending_without_reply": True,
+        }
+    ]
     assert len(transcriber.paths) == 1
+    assert transcriber.paths[0].suffix == ".ogg"
     assert not transcriber.paths[0].exists()
 
 
