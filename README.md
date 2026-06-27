@@ -1,6 +1,6 @@
 # Telegram Bot
 
-Python webhook bot for Google Cloud Run. The first supported feature transcribes Telegram video notes with local Whisper via `faster-whisper` and replies with the plain transcript. Other message types are ignored.
+Python webhook bot for Google Cloud Run. The first supported feature transcribes Telegram video notes and voice messages with local Whisper via `faster-whisper` and replies with the plain transcript. Other message types are ignored.
 
 ## Configuration
 
@@ -80,6 +80,15 @@ SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh
 ```
 
 ## Tests
+
+Run tests in Docker when you want the closest match to the Cloud Run Linux runtime:
+
+```bash
+docker build -t telegram-bot:test .
+docker run --rm -v "$PWD:/src" -w /src telegram-bot:test sh -lc 'uv pip install --system -e ".[dev]" && pytest -q'
+```
+
+Local tests are also supported:
 
 ```bash
 UV_CACHE_DIR=.uv-cache uv sync --extra dev

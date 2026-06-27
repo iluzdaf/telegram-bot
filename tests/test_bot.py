@@ -42,8 +42,13 @@ class FakeBot:
 
 
 class FakeMessage:
-    def __init__(self, video_note: object | None) -> None:
+    def __init__(
+        self,
+        video_note: object | None = None,
+        voice: object | None = None,
+    ) -> None:
         self.video_note = video_note
+        self.voice = voice
         self.replies: list[str] = []
 
     async def reply_text(self, text: str) -> None:
@@ -70,8 +75,46 @@ async def test_transcribes_video_note(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_transcribes_voice_message(tmp_path: Path) -> None:
+    message = FakeMessage(voice=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    transcriber = FakeTranscriber("voice transcript")
+
+    await VideoTranscriptionFeature(transcriber, tmp_path, frozenset()).handle_update(
+        update, context
+    )
+
+    assert message.replies == ["voice transcript"]
+    assert len(transcriber.paths) == 1
+    assert not transcriber.paths[0].exists()
+
+
+@pytest.mark.asyncio
+async def test_ignores_empty_transcript(tmp_path: Path) -> None:
+    message = FakeMessage(voice=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    transcriber = FakeTranscriber("  \n ")
+
+    await VideoTranscriptionFeature(transcriber, tmp_path, frozenset()).handle_update(
+        update, context
+    )
+
+    assert message.replies == []
+    assert len(transcriber.paths) == 1
+    assert not transcriber.paths[0].exists()
+
+
+@pytest.mark.asyncio
 async def test_ignores_non_video_note_messages(tmp_path: Path) -> None:
-    message = FakeMessage(video_note=None)
+    message = FakeMessage()
     update = SimpleNamespace(
         effective_message=message,
         effective_chat=SimpleNamespace(id=123),
@@ -151,3 +194,11 @@ def test_split_telegram_text_chunks_long_transcripts() -> None:
     assert len(chunks) > 1
     assert all(len(chunk) <= 100 for chunk in chunks)
     assert " ".join(chunks).replace("  ", " ") == text.strip()
+
+
+def test_split_telegram_text_ignores_empty_text() -> None:
+    assert split_telegram_text(" \n ") == []
+
+
+def test_split_telegram_text_ignores_no_speech_marker() -> None:
+    assert split_telegram_text("[No speech detected]") == []

@@ -6,8 +6,8 @@ SAFE_MESSAGE_LIMIT = 4000
 
 def split_telegram_text(text: str, limit: int = SAFE_MESSAGE_LIMIT) -> list[str]:
     stripped = text.strip()
-    if not stripped:
-        return ["[No speech detected]"]
+    if not stripped or stripped.strip("[]").lower() == "no speech detected":
+        return []
 
     chunks: list[str] = []
     remaining = stripped
@@ -27,4 +27,3 @@ def split_telegram_text(text: str, limit: int = SAFE_MESSAGE_LIMIT) -> list[str]
         chunks.append(remaining)
 
     return chunks
-

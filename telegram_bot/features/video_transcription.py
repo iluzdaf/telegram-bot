@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 
 class VideoTranscriptionFeature:
+    MEDIA_FIELDS = ("video_note", "voice")
+
     def __init__(
         self,
         transcriber: Transcriber,
@@ -26,7 +28,11 @@ class VideoTranscriptionFeature:
 
     async def handle_update(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
-        if message is None or message.video_note is None:
+        if message is None:
+            return
+
+        media = self._get_media(message)
+        if media is None:
             return
         if not self._is_allowed(update):
             return
@@ -34,7 +40,7 @@ class VideoTranscriptionFeature:
         media_path: Path | None = None
         try:
             self.tmp_dir.mkdir(parents=True, exist_ok=True)
-            telegram_file = await context.bot.get_file(message.video_note.file_id)
+            telegram_file = await context.bot.get_file(media.file_id)
             with NamedTemporaryFile(
                 suffix=".mp4",
                 prefix="telegram-media-",
@@ -60,3 +66,10 @@ class VideoTranscriptionFeature:
 
         chat = update.effective_chat
         return chat is not None and chat.id in self.allowed_chat_ids
+
+    def _get_media(self, message: object) -> object | None:
+        for field in self.MEDIA_FIELDS:
+            media = getattr(message, field, None)
+            if media is not None:
+                return media
+        return None

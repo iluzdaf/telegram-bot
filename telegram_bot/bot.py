@@ -23,7 +23,10 @@ class TelegramBot:
     def register_handlers(self, application: Application) -> None:
         application.add_handler(CommandHandler("chatid", self.reply_chat_id))
         application.add_handler(
-            MessageHandler(filters.VIDEO_NOTE, self.video_transcription.handle_update)
+            MessageHandler(
+                filters.VIDEO_NOTE | filters.VOICE,
+                self.video_transcription.handle_update,
+            )
         )
 
     async def reply_chat_id(
