@@ -17,7 +17,7 @@ Runtime environment variables:
 - `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.
 - `PORT`: defaults to `8080`.
 
-Keep local secrets in `.env`; it is gitignored. Production secrets should be retrieved locally from 1Password and injected into Cloud Run environment variables during deploy.
+Keep local secrets in `.env`; it is gitignored. Production bot/webhook secrets are stored in Google Secret Manager and attached to Cloud Run during deploy.
 
 ## Local Development
 
@@ -41,15 +41,9 @@ Store the allowed chat IDs in 1Password:
 - Item: `Telegram Allowed Chat IDs`
 - Field: `allowed_chat_ids`
 
-The deployment script reads that field by default. To override it for one deploy:
+## Secret Setup
 
-```bash
-ALLOWED_CHAT_IDS="123456789,-1001234567890" ./scripts/deploy-cloud-run.sh
-```
-
-## 1Password Setup
-
-Use the `Development` vault. Do not pass raw token values on the command line when creating items.
+Use the `Development` 1Password vault as the source for initial secret values. Do not pass raw token values on the command line when creating items.
 
 Suggested item names:
 
@@ -57,13 +51,24 @@ Suggested item names:
 - `Telegram Webhook Secret`
 - `Telegram Allowed Chat IDs`
 
-Example retrieval for deployment:
+Create the Google Secret Manager resources once:
 
 ```bash
-export TELEGRAM_BOT_TOKEN="$(op read 'op://Development/Telegram Bot Token/credential')"
-export WEBHOOK_SECRET="$(op read 'op://Development/Telegram Webhook Secret/credential')"
-export ALLOWED_CHAT_IDS="$(op read 'op://Development/Telegram Allowed Chat IDs/allowed_chat_ids')"
+gcloud secrets create telegram-bot-token --replication-policy=automatic --labels=app=telegram-bot,env=prod,purpose=bot-token
+gcloud secrets create telegram-webhook-secret --replication-policy=automatic --labels=app=telegram-bot,env=prod,purpose=webhook-auth
 ```
+
+Add or rotate secret versions only when the values change:
+
+```bash
+op read 'op://Development/Telegram Bot Token/credential' \
+  | gcloud secrets versions add telegram-bot-token --data-file=-
+
+op read 'op://Development/Telegram Webhook Secret/credential' \
+  | gcloud secrets versions add telegram-webhook-secret --data-file=-
+```
+
+Allowed chat IDs are read from 1Password during deploy.
 
 ## Cloud Run Deploy
 
@@ -73,10 +78,16 @@ Build and deploy with Google Cloud tooling configured:
 ./scripts/deploy-cloud-run.sh
 ```
 
-The script reads secrets from the 1Password `Development` vault, deploys to Cloud Run, then sets the Telegram webhook. Override defaults with environment variables:
+The script reads non-secret deploy config from the 1Password `Development` vault, attaches bot/webhook secrets from Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Override defaults with environment variables:
 
 ```bash
 SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh
+```
+
+The default Secret Manager resources are `telegram-bot-token` and `telegram-webhook-secret`. Override them for one deploy if needed:
+
+```bash
+TELEGRAM_BOT_TOKEN_SECRET=my-bot-token-secret WEBHOOK_SECRET_SECRET=my-webhook-secret ./scripts/deploy-cloud-run.sh
 ```
 
 ## Tests
