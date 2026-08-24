@@ -8,14 +8,23 @@ Runtime environment variables:
 
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
 - `WEBHOOK_SECRET`: random secret used in `/webhook/{WEBHOOK_SECRET}`.
-- `WHISPER_MODEL_NAME`: defaults to `small`.
+- `WHISPER_MODEL_NAME`: defaults to `large-v3` in deploys and `small` in code.
 - `WHISPER_DEVICE`: defaults to `cpu`.
 - `WHISPER_COMPUTE_TYPE`: defaults to `int8`.
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
+- `WHISPER_TASK`: defaults to `transcribe`.
+- `WHISPER_LANGUAGE`: optional language code. Leave empty for multilingual auto-detection.
 - `TMP_DIR`: defaults to `/tmp/telegram-bot`.
 - `LOG_LEVEL`: defaults to `INFO`.
 - `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.
 - `PORT`: defaults to `8080`.
+- `MEDIA_BUCKET`: optional GCS bucket for durable queued media.
+- `MEDIA_PREFIX`: defaults to `telegram-media`.
+- `GCP_PROJECT`: required when durable queueing is enabled. Falls back to `GOOGLE_CLOUD_PROJECT`.
+- `CLOUD_TASKS_LOCATION`: required when durable queueing is enabled.
+- `CLOUD_TASKS_QUEUE`: required when durable queueing is enabled.
+- `CLOUD_TASKS_TASK_SECRET`: required when durable queueing is enabled.
+- `CLOUD_TASKS_TASK_URL`: task callback URL. The deploy script sets this to `/tasks/transcribe` after it knows the Cloud Run URL.
 
 Keep local secrets in `.env`; it is gitignored. Production bot/webhook secrets are stored in Google Secret Manager and attached to Cloud Run during deploy.
 
@@ -28,6 +37,9 @@ UV_CACHE_DIR=.uv-cache uv run python -m telegram_bot.main
 ```
 
 The first transcription loads/downloads the Whisper model and can take a while.
+Leave `WHISPER_LANGUAGE` empty for multilingual use; the bot logs Whisper's
+detected language, language probability, audio duration, model name, and elapsed
+transcription time for accuracy comparisons.
 
 To find a private or group chat ID, send this command to the bot:
 
@@ -78,11 +90,28 @@ Build and deploy with Google Cloud tooling configured:
 ./scripts/deploy-cloud-run.sh
 ```
 
-The script reads non-secret deploy config from the 1Password `Development` vault, attaches bot/webhook secrets from Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Override defaults with environment variables:
+The script reads non-secret deploy config from the 1Password `Development` vault, attaches bot/webhook secrets from Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Deploy defaults favor transcription accuracy with `WHISPER_MODEL_NAME=large-v3`, `8Gi` memory, `4` CPU, concurrency `1`, and a `3600` second Cloud Run timeout. Override defaults with environment variables:
 
 ```bash
 SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh
 ```
+
+To enable durable queueing, create a GCS bucket and Cloud Tasks queue, then pass
+the queue settings at deploy time:
+
+```bash
+MEDIA_BUCKET=my-transcription-media \
+GCP_PROJECT=my-project \
+CLOUD_TASKS_LOCATION=asia-southeast1 \
+CLOUD_TASKS_QUEUE=telegram-transcriptions \
+CLOUD_TASKS_TASK_SECRET=replace-with-random-secret \
+./scripts/deploy-cloud-run.sh
+```
+
+With durable queueing enabled, the webhook downloads Telegram media promptly,
+stores it in GCS, enqueues a Cloud Tasks job, and returns quickly. The task worker
+then downloads the media, transcribes it with Whisper, replies to the original
+Telegram message, and deletes the stored media after a successful reply.
 
 The default Secret Manager resources are `telegram-bot-token` and `telegram-webhook-secret`. Override them for one deploy if needed:
 

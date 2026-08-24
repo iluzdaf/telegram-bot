@@ -5,13 +5,17 @@ import logging
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from telegram import Update
 from telegram.ext import Application
 
 from telegram_bot.bot import TelegramBot
 from telegram_bot.config import Settings
+from telegram_bot.jobs import TranscriptionJob
+from telegram_bot.queue import CloudTasksTranscriptionQueue
+from telegram_bot.storage import GcsMediaStore
 from telegram_bot.transcriber import LocalWhisperTranscriber, Transcriber
+from telegram_bot.worker import TranscriptionWorker
 
 logger = logging.getLogger(__name__)
 MAX_SEEN_UPDATE_IDS = 1000
@@ -54,11 +58,41 @@ def create_app(
         device=settings.whisper_device,
         compute_type=settings.whisper_compute_type,
         download_root=settings.whisper_cache_dir,
+        task=settings.whisper_task,
+        language=settings.whisper_language,
     )
-    bot = TelegramBot(whisper, settings.tmp_dir, settings.allowed_chat_ids)
+    media_store = (
+        GcsMediaStore(settings.media_bucket or "")
+        if settings.durable_queue_enabled
+        else None
+    )
+    transcription_queue = (
+        CloudTasksTranscriptionQueue(
+            project=settings.gcp_project or "",
+            location=settings.cloud_tasks_location or "",
+            queue_name=settings.cloud_tasks_queue or "",
+            task_url=settings.cloud_tasks_task_url or "",
+            task_secret=settings.cloud_tasks_task_secret or "",
+        )
+        if settings.durable_queue_enabled
+        else None
+    )
+    bot = TelegramBot(
+        whisper,
+        settings.tmp_dir,
+        settings.allowed_chat_ids,
+        media_store,
+        transcription_queue,
+        settings.media_prefix,
+    )
     telegram_app = Application.builder().token(settings.telegram_bot_token).build()
     bot.register_handlers(telegram_app)
     seen_update_ids = RecentlySeenUpdateIds()
+    transcription_worker = (
+        TranscriptionWorker(whisper, media_store, telegram_app.bot)
+        if media_store is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -86,7 +120,7 @@ def create_app(
         except Exception:
             logger.exception("Failed to process Telegram update")
 
-    @app.post("/webhook/{secret}")
+    @app.post("/webhook/{secret:path}")
     async def telegram_webhook(
         secret: str,
         request: Request,
@@ -99,6 +133,24 @@ def create_app(
         update = Update.de_json(payload, telegram_app.bot)
         if await seen_update_ids.mark_if_new(update.update_id):
             background_tasks.add_task(process_update_safely, update)
+        return {"ok": True}
+
+    @app.post("/tasks/transcribe")
+    async def transcribe_task(
+        request: Request,
+        x_task_secret: str | None = Header(default=None),
+    ) -> dict[str, bool]:
+        if (
+            settings.cloud_tasks_task_secret is None
+            or x_task_secret != settings.cloud_tasks_task_secret
+        ):
+            raise HTTPException(status_code=404, detail="Not found")
+        if transcription_worker is None:
+            raise HTTPException(status_code=503, detail="Media store not configured")
+
+        payload = await request.json()
+        job = TranscriptionJob.from_dict(payload)
+        await transcription_worker.process(job)
         return {"ok": True}
 
     return app

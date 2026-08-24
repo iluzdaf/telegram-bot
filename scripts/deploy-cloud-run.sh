@@ -16,24 +16,39 @@ chmod 600 "${ENV_FILE}"
 chmod 600 "${CURL_CONFIG_FILE}"
 
 {
-  printf 'WHISPER_MODEL_NAME: "small"\n'
-  printf 'WHISPER_DEVICE: "cpu"\n'
-  printf 'WHISPER_COMPUTE_TYPE: "int8"\n'
+  printf 'WHISPER_MODEL_NAME: "%s"\n' "${WHISPER_MODEL_NAME:-large-v3}"
+  printf 'WHISPER_DEVICE: "%s"\n' "${WHISPER_DEVICE:-cpu}"
+  printf 'WHISPER_COMPUTE_TYPE: "%s"\n' "${WHISPER_COMPUTE_TYPE:-int8}"
+  printf 'WHISPER_TASK: "%s"\n' "${WHISPER_TASK:-transcribe}"
   printf 'ALLOWED_CHAT_IDS: "%s"\n' "${ALLOWED_CHAT_IDS}"
+  [[ -n "${WHISPER_LANGUAGE:-}" ]] && printf 'WHISPER_LANGUAGE: "%s"\n' "${WHISPER_LANGUAGE}"
+  [[ -n "${MEDIA_BUCKET:-}" ]] && printf 'MEDIA_BUCKET: "%s"\n' "${MEDIA_BUCKET}"
+  printf 'MEDIA_PREFIX: "%s"\n' "${MEDIA_PREFIX:-telegram-media}"
+  [[ -n "${GCP_PROJECT:-}" ]] && printf 'GCP_PROJECT: "%s"\n' "${GCP_PROJECT}"
+  [[ -n "${CLOUD_TASKS_LOCATION:-}" ]] && printf 'CLOUD_TASKS_LOCATION: "%s"\n' "${CLOUD_TASKS_LOCATION}"
+  [[ -n "${CLOUD_TASKS_QUEUE:-}" ]] && printf 'CLOUD_TASKS_QUEUE: "%s"\n' "${CLOUD_TASKS_QUEUE}"
+  [[ -n "${CLOUD_TASKS_TASK_SECRET:-}" ]] && printf 'CLOUD_TASKS_TASK_SECRET: "%s"\n' "${CLOUD_TASKS_TASK_SECRET}"
 } > "${ENV_FILE}"
 
 gcloud run deploy "${SERVICE_NAME}" \
   --source . \
   --region "${REGION}" \
   --allow-unauthenticated \
-  --memory 2Gi \
-  --cpu 1 \
+  --memory "${CLOUD_RUN_MEMORY:-8Gi}" \
+  --cpu "${CLOUD_RUN_CPU:-4}" \
+  --concurrency "${CLOUD_RUN_CONCURRENCY:-1}" \
+  --timeout "${CLOUD_RUN_TIMEOUT:-3600}" \
   --no-cpu-throttling \
   --env-vars-file "${ENV_FILE}" \
   --set-secrets "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN_SECRET}:latest,WEBHOOK_SECRET=${WEBHOOK_SECRET_SECRET}:latest"
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --region "${REGION}" --format 'value(status.url)')"
 printf 'Confirmed Cloud Run URL: %s\n' "${SERVICE_URL}"
+if [[ -n "${MEDIA_BUCKET:-}" && -n "${GCP_PROJECT:-}" && -n "${CLOUD_TASKS_LOCATION:-}" && -n "${CLOUD_TASKS_QUEUE:-}" && -n "${CLOUD_TASKS_TASK_SECRET:-}" ]]; then
+  gcloud run services update "${SERVICE_NAME}" \
+    --region "${REGION}" \
+    --update-env-vars "CLOUD_TASKS_TASK_URL=${SERVICE_URL}/tasks/transcribe"
+fi
 TELEGRAM_BOT_TOKEN="$(gcloud secrets versions access latest --secret "${TELEGRAM_BOT_TOKEN_SECRET}")"
 WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret "${WEBHOOK_SECRET_SECRET}")"
 {

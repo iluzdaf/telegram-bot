@@ -33,10 +33,32 @@ class Settings:
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_cache_dir: str = "/tmp/whisper"
+    whisper_task: str = "transcribe"
+    whisper_language: str | None = None
     tmp_dir: str = "/tmp/telegram-bot"
     log_level: str = "INFO"
     allowed_chat_ids: frozenset[int] = frozenset()
     port: int = 8080
+    media_bucket: str | None = None
+    media_prefix: str = "telegram-media"
+    gcp_project: str | None = None
+    cloud_tasks_location: str | None = None
+    cloud_tasks_queue: str | None = None
+    cloud_tasks_task_url: str | None = None
+    cloud_tasks_task_secret: str | None = None
+
+    @property
+    def durable_queue_enabled(self) -> bool:
+        return all(
+            (
+                self.media_bucket,
+                self.gcp_project,
+                self.cloud_tasks_location,
+                self.cloud_tasks_queue,
+                self.cloud_tasks_task_url,
+                self.cloud_tasks_task_secret,
+            )
+        )
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -62,9 +84,23 @@ class Settings:
             whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8").strip() or "int8",
             whisper_cache_dir=os.getenv("WHISPER_CACHE_DIR", "/tmp/whisper").strip()
             or "/tmp/whisper",
+            whisper_task=os.getenv("WHISPER_TASK", "transcribe").strip()
+            or "transcribe",
+            whisper_language=os.getenv("WHISPER_LANGUAGE", "").strip() or None,
             tmp_dir=os.getenv("TMP_DIR", "/tmp/telegram-bot").strip()
             or "/tmp/telegram-bot",
             log_level=os.getenv("LOG_LEVEL", "INFO").strip() or "INFO",
             allowed_chat_ids=parse_allowed_chat_ids(os.getenv("ALLOWED_CHAT_IDS", "")),
             port=int(os.getenv("PORT", "8080")),
+            media_bucket=os.getenv("MEDIA_BUCKET", "").strip() or None,
+            media_prefix=os.getenv("MEDIA_PREFIX", "telegram-media").strip()
+            or "telegram-media",
+            gcp_project=os.getenv("GCP_PROJECT", "").strip()
+            or os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
+            or None,
+            cloud_tasks_location=os.getenv("CLOUD_TASKS_LOCATION", "").strip() or None,
+            cloud_tasks_queue=os.getenv("CLOUD_TASKS_QUEUE", "").strip() or None,
+            cloud_tasks_task_url=os.getenv("CLOUD_TASKS_TASK_URL", "").strip() or None,
+            cloud_tasks_task_secret=os.getenv("CLOUD_TASKS_TASK_SECRET", "").strip()
+            or None,
         )

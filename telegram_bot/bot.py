@@ -4,6 +4,8 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from telegram_bot.features.video_transcription import VideoTranscriptionFeature
+from telegram_bot.queue import TranscriptionQueue
+from telegram_bot.storage import MediaStore
 from telegram_bot.transcriber import Transcriber
 
 
@@ -13,11 +15,17 @@ class TelegramBot:
         transcriber: Transcriber,
         tmp_dir: str,
         allowed_chat_ids: frozenset[int],
+        media_store: MediaStore | None = None,
+        transcription_queue: TranscriptionQueue | None = None,
+        media_prefix: str = "telegram-media",
     ) -> None:
         self.video_transcription = VideoTranscriptionFeature(
             transcriber,
             tmp_dir,
             allowed_chat_ids,
+            media_store,
+            transcription_queue,
+            media_prefix,
         )
 
     def register_handlers(self, application: Application) -> None:

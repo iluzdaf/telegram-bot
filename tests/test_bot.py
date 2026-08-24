@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from telegram_bot.features.video_transcription import VideoTranscriptionFeature
+from telegram_bot.jobs import TranscriptionJob
 from telegram_bot.text import split_telegram_text
 
 
@@ -39,6 +40,32 @@ class FakeBot:
     async def get_file(self, file_id: str) -> FakeTelegramFile:
         assert file_id == "file-123"
         return self.telegram_file
+
+
+class FakeMediaStore:
+    def __init__(self) -> None:
+        self.uploads: list[tuple[Path, str]] = []
+        self.deleted: list[str] = []
+
+    def upload(self, source_path: Path, object_name: str) -> None:
+        self.uploads.append((source_path, object_name))
+
+    def download(self, object_name: str, destination_path: Path) -> None:
+        raise NotImplementedError
+
+    def delete(self, object_name: str) -> None:
+        self.deleted.append(object_name)
+
+
+class FakeQueue:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.jobs: list[TranscriptionJob] = []
+
+    def enqueue(self, job: TranscriptionJob) -> None:
+        if self.fail:
+            raise RuntimeError("enqueue failed")
+        self.jobs.append(job)
 
 
 class FakeMessage:
@@ -108,6 +135,70 @@ async def test_transcribes_voice_message(tmp_path: Path) -> None:
     assert len(transcriber.paths) == 1
     assert transcriber.paths[0].suffix == ".ogg"
     assert not transcriber.paths[0].exists()
+
+
+@pytest.mark.asyncio
+async def test_queues_video_note_when_queue_is_configured(tmp_path: Path) -> None:
+    message = FakeMessage(video_note=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(
+        update_id=42,
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    transcriber = FakeTranscriber("should not run")
+    media_store = FakeMediaStore()
+    queue = FakeQueue()
+
+    await VideoTranscriptionFeature(
+        transcriber,
+        tmp_path,
+        frozenset(),
+        media_store,
+        queue,
+        "queued-media",
+    ).handle_update(update, context)
+
+    assert message.replies == []
+    assert transcriber.paths == []
+    assert len(media_store.uploads) == 1
+    uploaded_path, object_name = media_store.uploads[0]
+    assert uploaded_path.suffix == ".mp4"
+    assert not uploaded_path.exists()
+    assert object_name.startswith("queued-media/42-456-")
+    assert object_name.endswith(".mp4")
+    assert queue.jobs == [
+        TranscriptionJob(
+            update_id=42,
+            chat_id=123,
+            message_id=456,
+            object_name=object_name,
+            media_suffix=".mp4",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_deletes_uploaded_media_when_enqueue_fails(tmp_path: Path) -> None:
+    message = FakeMessage(voice=SimpleNamespace(file_id="file-123"))
+    update = SimpleNamespace(
+        update_id=43,
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=123),
+    )
+    context = SimpleNamespace(bot=FakeBot(FakeTelegramFile()))
+    media_store = FakeMediaStore()
+
+    await VideoTranscriptionFeature(
+        FakeTranscriber("should not run"),
+        tmp_path,
+        frozenset(),
+        media_store,
+        FakeQueue(fail=True),
+    ).handle_update(update, context)
+
+    assert message.replies == ["Sorry, I couldn't transcribe that message."]
+    assert media_store.deleted == [media_store.uploads[0][1]]
 
 
 @pytest.mark.asyncio
