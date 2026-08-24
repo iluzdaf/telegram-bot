@@ -5,10 +5,12 @@ SERVICE_NAME="${SERVICE_NAME:-telegram-bot}"
 REGION="${REGION:-asia-southeast1}"
 OP_VAULT="${OP_VAULT:-Development}"
 ALLOWED_CHAT_IDS_ITEM="${ALLOWED_CHAT_IDS_ITEM:-Telegram Allowed Chat IDs}"
+CLOUD_TASKS_TASK_SECRET_ITEM="${CLOUD_TASKS_TASK_SECRET_ITEM:-Telegram Cloud Tasks Task Secret}"
 TELEGRAM_BOT_TOKEN_SECRET="${TELEGRAM_BOT_TOKEN_SECRET:-telegram-bot-token}"
 WEBHOOK_SECRET_SECRET="${WEBHOOK_SECRET_SECRET:-telegram-webhook-secret}"
 
 ALLOWED_CHAT_IDS="${ALLOWED_CHAT_IDS:-$(op read "op://${OP_VAULT}/${ALLOWED_CHAT_IDS_ITEM}/allowed_chat_ids")}"
+CLOUD_TASKS_TASK_SECRET="${CLOUD_TASKS_TASK_SECRET:-$(op read "op://${OP_VAULT}/${CLOUD_TASKS_TASK_SECRET_ITEM}/password" 2>/dev/null || true)}"
 ENV_FILE="$(mktemp)"
 CURL_CONFIG_FILE="$(mktemp)"
 trap 'rm -f "${ENV_FILE}" "${CURL_CONFIG_FILE}"' EXIT

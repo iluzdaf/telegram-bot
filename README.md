@@ -104,7 +104,6 @@ MEDIA_BUCKET=my-transcription-media \
 GCP_PROJECT=my-project \
 CLOUD_TASKS_LOCATION=asia-southeast1 \
 CLOUD_TASKS_QUEUE=telegram-transcriptions \
-CLOUD_TASKS_TASK_SECRET=replace-with-random-secret \
 ./scripts/deploy-cloud-run.sh
 ```
 
@@ -112,6 +111,9 @@ With durable queueing enabled, the webhook downloads Telegram media promptly,
 stores it in GCS, enqueues a Cloud Tasks job, and returns quickly. The task worker
 then downloads the media, transcribes it with Whisper, replies to the original
 Telegram message, and deletes the stored media after a successful reply.
+The deploy script reads `CLOUD_TASKS_TASK_SECRET` from the `Telegram Cloud Tasks
+Task Secret` 1Password item in the `Development` vault by default. Override
+`CLOUD_TASKS_TASK_SECRET_ITEM`, `OP_VAULT`, or `CLOUD_TASKS_TASK_SECRET` if needed.
 
 The default Secret Manager resources are `telegram-bot-token` and `telegram-webhook-secret`. Override them for one deploy if needed:
 
