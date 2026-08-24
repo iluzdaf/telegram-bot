@@ -5,17 +5,39 @@ SERVICE_NAME="${SERVICE_NAME:-telegram-bot}"
 REGION="${REGION:-asia-southeast1}"
 OP_VAULT="${OP_VAULT:-Development}"
 ALLOWED_CHAT_IDS_ITEM="${ALLOWED_CHAT_IDS_ITEM:-Telegram Allowed Chat IDs}"
+TELEGRAM_BOT_TOKEN_ITEM="${TELEGRAM_BOT_TOKEN_ITEM:-Telegram Bot Token}"
+WEBHOOK_SECRET_ITEM="${WEBHOOK_SECRET_ITEM:-Telegram Webhook Secret}"
 CLOUD_TASKS_TASK_SECRET_ITEM="${CLOUD_TASKS_TASK_SECRET_ITEM:-Telegram Cloud Tasks Task Secret}"
 TELEGRAM_BOT_TOKEN_SECRET="${TELEGRAM_BOT_TOKEN_SECRET:-telegram-bot-token}"
 WEBHOOK_SECRET_SECRET="${WEBHOOK_SECRET_SECRET:-telegram-webhook-secret}"
+CLOUD_TASKS_TASK_SECRET_SECRET="${CLOUD_TASKS_TASK_SECRET_SECRET:-telegram-cloud-tasks-task-secret}"
 
 ALLOWED_CHAT_IDS="${ALLOWED_CHAT_IDS:-$(op read "op://${OP_VAULT}/${ALLOWED_CHAT_IDS_ITEM}/allowed_chat_ids")}"
-CLOUD_TASKS_TASK_SECRET="${CLOUD_TASKS_TASK_SECRET:-$(op read "op://${OP_VAULT}/${CLOUD_TASKS_TASK_SECRET_ITEM}/password" 2>/dev/null || true)}"
 ENV_FILE="$(mktemp)"
 CURL_CONFIG_FILE="$(mktemp)"
 trap 'rm -f "${ENV_FILE}" "${CURL_CONFIG_FILE}"' EXIT
 chmod 600 "${ENV_FILE}"
 chmod 600 "${CURL_CONFIG_FILE}"
+
+ensure_secret() {
+  local secret_name="$1"
+  if ! gcloud secrets describe "${secret_name}" >/dev/null 2>&1; then
+    gcloud secrets create "${secret_name}" \
+      --replication-policy=automatic \
+      --labels=app=telegram-bot,env=prod
+  fi
+}
+
+sync_secret_from_1password() {
+  local op_ref="$1"
+  local secret_name="$2"
+  ensure_secret "${secret_name}"
+  op read "${op_ref}" | gcloud secrets versions add "${secret_name}" --data-file=-
+}
+
+sync_secret_from_1password "op://${OP_VAULT}/${TELEGRAM_BOT_TOKEN_ITEM}/credential" "${TELEGRAM_BOT_TOKEN_SECRET}"
+sync_secret_from_1password "op://${OP_VAULT}/${WEBHOOK_SECRET_ITEM}/credential" "${WEBHOOK_SECRET_SECRET}"
+sync_secret_from_1password "op://${OP_VAULT}/${CLOUD_TASKS_TASK_SECRET_ITEM}/password" "${CLOUD_TASKS_TASK_SECRET_SECRET}"
 
 {
   printf 'WHISPER_MODEL_NAME: "%s"\n' "${WHISPER_MODEL_NAME:-large-v3}"
@@ -29,7 +51,6 @@ chmod 600 "${CURL_CONFIG_FILE}"
   [[ -n "${GCP_PROJECT:-}" ]] && printf 'GCP_PROJECT: "%s"\n' "${GCP_PROJECT}"
   [[ -n "${CLOUD_TASKS_LOCATION:-}" ]] && printf 'CLOUD_TASKS_LOCATION: "%s"\n' "${CLOUD_TASKS_LOCATION}"
   [[ -n "${CLOUD_TASKS_QUEUE:-}" ]] && printf 'CLOUD_TASKS_QUEUE: "%s"\n' "${CLOUD_TASKS_QUEUE}"
-  [[ -n "${CLOUD_TASKS_TASK_SECRET:-}" ]] && printf 'CLOUD_TASKS_TASK_SECRET: "%s"\n' "${CLOUD_TASKS_TASK_SECRET}"
 } > "${ENV_FILE}"
 
 gcloud run deploy "${SERVICE_NAME}" \
@@ -42,17 +63,17 @@ gcloud run deploy "${SERVICE_NAME}" \
   --timeout "${CLOUD_RUN_TIMEOUT:-3600}" \
   --no-cpu-throttling \
   --env-vars-file "${ENV_FILE}" \
-  --set-secrets "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN_SECRET}:latest,WEBHOOK_SECRET=${WEBHOOK_SECRET_SECRET}:latest"
+  --set-secrets "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN_SECRET}:latest,WEBHOOK_SECRET=${WEBHOOK_SECRET_SECRET}:latest,CLOUD_TASKS_TASK_SECRET=${CLOUD_TASKS_TASK_SECRET_SECRET}:latest"
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --region "${REGION}" --format 'value(status.url)')"
 printf 'Confirmed Cloud Run URL: %s\n' "${SERVICE_URL}"
-if [[ -n "${MEDIA_BUCKET:-}" && -n "${GCP_PROJECT:-}" && -n "${CLOUD_TASKS_LOCATION:-}" && -n "${CLOUD_TASKS_QUEUE:-}" && -n "${CLOUD_TASKS_TASK_SECRET:-}" ]]; then
+if [[ -n "${MEDIA_BUCKET:-}" && -n "${GCP_PROJECT:-}" && -n "${CLOUD_TASKS_LOCATION:-}" && -n "${CLOUD_TASKS_QUEUE:-}" ]]; then
   gcloud run services update "${SERVICE_NAME}" \
     --region "${REGION}" \
     --update-env-vars "CLOUD_TASKS_TASK_URL=${SERVICE_URL}/tasks/transcribe"
 fi
-TELEGRAM_BOT_TOKEN="$(gcloud secrets versions access latest --secret "${TELEGRAM_BOT_TOKEN_SECRET}")"
-WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret "${WEBHOOK_SECRET_SECRET}")"
+TELEGRAM_BOT_TOKEN="$(op read "op://${OP_VAULT}/${TELEGRAM_BOT_TOKEN_ITEM}/credential")"
+WEBHOOK_SECRET="$(op read "op://${OP_VAULT}/${WEBHOOK_SECRET_ITEM}/credential")"
 {
   printf 'url = "https://api.telegram.org/bot%s/setWebhook"\n' "${TELEGRAM_BOT_TOKEN}"
   printf 'data = "url=%s/webhook/%s"\n' "${SERVICE_URL}" "${WEBHOOK_SECRET}"
