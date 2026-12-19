@@ -1,0 +1,79 @@
+name: Deploy
+
+# Redeploys the telegram-bot Cloud Run service whenever main changes, like go-recorder's deploy workflows.
+# Only the code changes: the service keeps its env vars, Secret Manager secrets, memory, CPU and timeout, so
+# 1Password and scripts/deploy-cloud-run.sh stay the way to change those (or to rotate a secret).
+# The service URL doesn't change, so the Telegram webhook stays as it is.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - telegram_bot/**
+      - Dockerfile
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  SERVICE: telegram-bot
+  REGION: asia-southeast1
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Test
+        run: uv run pytest
+
+  deploy:
+    name: Deploy to Cloud Run
+    needs: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for the GCP_SA_KEY secret
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -z "$GCP_SA_KEY" ]; then
+            echo "::error::Add a GCP_SA_KEY repository secret (a service account key JSON) to deploy from GitHub."
+            exit 1
+          fi
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Builds on Cloud Build from the Dockerfile, like scripts/deploy-cloud-run.sh does.
+      - name: Deploy
+        run: gcloud run deploy "$SERVICE" --source . --region "$REGION" --quiet
+
+      # Cloud Run keeps paths ending in "z" (like /healthz) for itself, so this checks the new revision is serving
+      # instead of calling the bot's /healthz.
+      - name: Check
+        run: |
+          read -r ready latest < <(gcloud run services describe "$SERVICE" --region "$REGION" \
+            --format 'value(status.latestReadyRevisionName,status.latestCreatedRevisionName)')
+          echo "Latest revision: $latest, ready: $ready"
+          test -n "$latest" && test "$ready" = "$latest"

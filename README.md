@@ -82,6 +82,13 @@ The script reads deploy config and secrets from the 1Password `Development` vaul
 SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh
 ```
 
+Pushes to `main` that change the bot's code or dependencies also redeploy it from
+GitHub Actions (`.github/workflows/deploy.yml`), after the tests pass. That
+deploy only changes the code: the service keeps its env vars, secrets and
+resources, so use the script above to change those or to rotate a secret. It
+needs a `GCP_SA_KEY` repository secret holding a service account key JSON for
+the project.
+
 To enable durable queueing, create a GCS bucket and Cloud Tasks queue, then pass
 the queue settings at deploy time:
 
