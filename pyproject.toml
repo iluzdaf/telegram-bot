@@ -3,6 +3,7 @@ name = "telegram-bot"
 version = "0.1.0"
 description = "Telegram bot that transcribes video notes with local Whisper on Cloud Run."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115.0",
