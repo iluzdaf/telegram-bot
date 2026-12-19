@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Test
+        run: uv run pytest
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -t telegram-bot .
+
+      # The bot can't fully start here: it needs a real Telegram token and downloads a Whisper model on startup.
+      # So this checks the image builds, the app imports with its dependencies, and ffmpeg is in place.
+      - name: Check the image
+        run: |
+          docker run --rm telegram-bot python --version
+          docker run --rm telegram-bot python -c "import telegram_bot.app, faster_whisper; print('Imports OK')"
+          docker run --rm telegram-bot ffmpeg -version | head -n 1

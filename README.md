@@ -124,3 +124,7 @@ Local tests are also supported:
 UV_CACHE_DIR=.uv-cache uv sync --extra dev
 UV_CACHE_DIR=.uv-cache uv run pytest
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the same tests with `uv` on every
+pull request and push to `main`, and checks that the Docker image builds and
+imports cleanly. It needs no secrets and deploys nothing.
