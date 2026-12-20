@@ -12,6 +12,7 @@ from telegram.ext import Application
 from telegram_bot.bot import TelegramBot
 from telegram_bot.config import Settings
 from telegram_bot.jobs import TranscriptionJob
+from telegram_bot.logs import configure_logging
 from telegram_bot.queue import CloudTasksTranscriptionQueue
 from telegram_bot.storage import GcsMediaStore
 from telegram_bot.transcriber import LocalWhisperTranscriber, Transcriber
@@ -48,7 +49,7 @@ def create_app(
     start_telegram: bool = True,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    logging.basicConfig(level=settings.log_level)
+    configure_logging(settings.log_level)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("huggingface_hub").setLevel(logging.WARNING)

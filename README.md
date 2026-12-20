@@ -47,6 +47,10 @@ logs Whisper's raw guess (`whisper_raw_detected_language`), the candidates'
 probabilities (`whisper_candidate_language_probs`) and the language it chose
 (`whisper_chosen_language`), which is what to look at when tuning the threshold.
 
+Logs are written as one JSON object per line, so Cloud Logging shows these fields
+under `jsonPayload` and you can filter on them, for example
+`jsonPayload.whisper_chosen_language="ms"`.
+
 To find a private or group chat ID, send this command to the bot:
 
 ```text
