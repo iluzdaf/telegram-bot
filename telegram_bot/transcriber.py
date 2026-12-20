@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Protocol
+from typing import Protocol, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,9 @@ class LocalWhisperTranscriber:
     download_root: str = "/tmp/whisper"
     task: str = "transcribe"
     language: str | None = None
+    candidate_languages: tuple[str, ...] = ()
+    preferred_language: str = "en"
+    language_switch_threshold: float = 0.8
 
     def __post_init__(self) -> None:
         self._model = None
@@ -56,10 +59,37 @@ class LocalWhisperTranscriber:
                 "vad_filter": True,
                 "task": self.task,
             }
+            audio: object = str(wav_file.name)
+            language_choice: dict[str, object] = {}
             if self.language:
                 transcribe_kwargs["language"] = self.language
+            elif self.candidate_languages:
+                from faster_whisper import decode_audio
 
-            segments, info = model.transcribe(str(wav_file.name), **transcribe_kwargs)
+                audio = decode_audio(str(wav_file.name), sampling_rate=16000)
+                detected, _, all_language_probs = model.detect_language(
+                    audio=audio,
+                    vad_filter=True,
+                )
+                chosen = choose_language(
+                    all_language_probs,
+                    candidates=self.candidate_languages,
+                    preferred=self.preferred_language,
+                    switch_threshold=self.language_switch_threshold,
+                )
+                language_choice = {
+                    "whisper_raw_detected_language": detected,
+                    "whisper_candidate_language_probs": {
+                        code: round(prob, 4)
+                        for code, prob in all_language_probs
+                        if code in self.candidate_languages
+                    },
+                    "whisper_chosen_language": chosen,
+                }
+                if chosen:
+                    transcribe_kwargs["language"] = chosen
+
+            segments, info = model.transcribe(audio, **transcribe_kwargs)
             transcript = " ".join(segment.text.strip() for segment in segments).strip()
             elapsed_seconds = time.monotonic() - start
             logger.info(
@@ -74,6 +104,7 @@ class LocalWhisperTranscriber:
                         "language_probability",
                         None,
                     ),
+                    **language_choice,
                     "whisper_duration": getattr(info, "duration", None),
                     "transcription_elapsed_seconds": round(elapsed_seconds, 3),
                     "transcript_length": len(transcript),
@@ -99,3 +130,36 @@ class LocalWhisperTranscriber:
             ],
             check=True,
         )
+
+
+def choose_language(
+    all_language_probs: Sequence[tuple[str, float]],
+    *,
+    candidates: Sequence[str],
+    preferred: str,
+    switch_threshold: float,
+) -> str | None:
+    """Pick a language from Whisper's probabilities, leaning towards `preferred`.
+
+    Only the candidate languages are considered, and their probabilities are
+    rescaled to add up to 1. The preferred language wins unless the other
+    candidates together hold at least `switch_threshold` of that share, in which
+    case the most likely of them wins. Grouping the others matters because
+    Whisper splits Malay speech between "ms" and "id".
+
+    Returns None when Whisper gives no weight to any candidate, so the caller can
+    fall back to Whisper's own guess.
+    """
+    candidate_probs = {
+        code: prob for code, prob in all_language_probs if code in candidates
+    }
+    total = sum(candidate_probs.values())
+    if total <= 0:
+        return None
+
+    others = {code: prob for code, prob in candidate_probs.items() if code != preferred}
+    if not others:
+        return preferred
+    if sum(others.values()) / total >= switch_threshold:
+        return max(others, key=others.__getitem__)
+    return preferred if preferred in candidates else max(others, key=others.__getitem__)
