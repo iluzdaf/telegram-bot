@@ -40,3 +40,5 @@ jobs:
           docker run --rm telegram-bot python --version
           docker run --rm telegram-bot python -c "import telegram_bot.app, faster_whisper; print('Imports OK')"
           docker run --rm telegram-bot ffmpeg -version | head -n 1
+          # Decode a short clip the way the bot does, through ffmpeg and the transcriber's WAV reader.
+          docker run --rm telegram-bot sh -c "ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=1 -ac 1 -ar 16000 -c:a pcm_s16le /tmp/t.wav && python -c \"from pathlib import Path; from telegram_bot.transcriber import read_wav; print('Decoded', read_wav(Path('/tmp/t.wav')).shape)\""

@@ -11,9 +11,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY telegram_bot ./telegram_bot
 
-RUN uv pip install --system .
+# Install the exact versions in uv.lock, so a rebuild can't pick up a new release
+# of a dependency (as happened with PyAV 19, which broke faster-whisper).
+RUN uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt \
+    && uv pip install --system -r /tmp/requirements.txt \
+    && uv pip install --system --no-deps .
 
 CMD ["python", "-m", "telegram_bot.main"]

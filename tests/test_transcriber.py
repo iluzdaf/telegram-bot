@@ -3,7 +3,19 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from telegram_bot.transcriber import LocalWhisperTranscriber
+import wave
+
+import numpy as np
+
+from telegram_bot.transcriber import LocalWhisperTranscriber, read_wav
+
+
+def _write_wav(path: Path, samples=(0, 16384, -16384, 32767), channels: int = 1) -> None:
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(np.array(samples, dtype=np.int16).tobytes())
 
 
 def test_local_whisper_transcriber_joins_segments(monkeypatch, tmp_path: Path) -> None:
@@ -14,8 +26,9 @@ def test_local_whisper_transcriber_joins_segments(monkeypatch, tmp_path: Path) -
             self.args = args
             self.kwargs = kwargs
 
-        def transcribe(self, media_path: str, vad_filter: bool, task: str):
-            assert media_path.endswith(".wav")
+        def transcribe(self, audio, vad_filter: bool, task: str):
+            assert isinstance(audio, np.ndarray)
+            assert audio.dtype == np.float32
             assert vad_filter is True
             assert task == "transcribe"
             return [SimpleNamespace(text=" hello "), SimpleNamespace(text="world")], object()
@@ -32,7 +45,7 @@ def test_local_whisper_transcriber_joins_segments(monkeypatch, tmp_path: Path) -
             "-i",
             str(media_path),
         ]
-        Path(command[-1]).write_bytes(b"fake-wav")
+        _write_wav(Path(command[-1]))
 
     monkeypatch.setitem(
         __import__("sys").modules,
@@ -73,7 +86,7 @@ def test_local_whisper_transcriber_passes_configured_language(
             )
 
     def fake_run(command: list[str], check: bool) -> None:
-        Path(command[-1]).write_bytes(b"fake-wav")
+        _write_wav(Path(command[-1]))
 
     monkeypatch.setitem(
         __import__("sys").modules,
@@ -139,14 +152,13 @@ def test_local_whisper_transcriber_forces_chosen_language(
     tmp_path: Path,
 ) -> None:
     seen: dict[str, object] = {}
-    fake_audio = object()
 
     class FakeWhisperModel:
         def __init__(self, *args, **kwargs) -> None:
             pass
 
         def detect_language(self, audio, vad_filter: bool):
-            assert audio is fake_audio
+            assert isinstance(audio, np.ndarray)
             assert vad_filter is True
             return "ms", 0.6, [("ms", 0.6), ("en", 0.35), ("id", 0.05)]
 
@@ -156,15 +168,12 @@ def test_local_whisper_transcriber_forces_chosen_language(
             return [SimpleNamespace(text="hello")], SimpleNamespace(language="en")
 
     def fake_run(command: list[str], check: bool) -> None:
-        Path(command[-1]).write_bytes(b"fake-wav")
+        _write_wav(Path(command[-1]))
 
     monkeypatch.setitem(
         __import__("sys").modules,
         "faster_whisper",
-        SimpleNamespace(
-            WhisperModel=FakeWhisperModel,
-            decode_audio=lambda path, sampling_rate: fake_audio,
-        ),
+        SimpleNamespace(WhisperModel=FakeWhisperModel),
     )
     monkeypatch.setattr("telegram_bot.transcriber.subprocess.run", fake_run)
 
@@ -173,6 +182,23 @@ def test_local_whisper_transcriber_forces_chosen_language(
     transcriber = LocalWhisperTranscriber(candidate_languages=("en", "ms", "id"))
 
     assert transcriber._transcribe_sync(media_path) == "hello"
-    assert seen["audio"] is fake_audio
+    assert isinstance(seen["audio"], np.ndarray)
     assert seen["language"] == "en"
     assert seen["vad_filter"] is True
+
+
+def test_read_wav_scales_16_bit_pcm(tmp_path: Path) -> None:
+    wav_path = tmp_path / "audio.wav"
+    _write_wav(wav_path)
+
+    audio = read_wav(wav_path)
+
+    assert audio.dtype == np.float32
+    assert audio.tolist() == [0.0, 0.5, -0.5, 32767 / 32768]
+
+
+def test_read_wav_mixes_down_stereo(tmp_path: Path) -> None:
+    wav_path = tmp_path / "stereo.wav"
+    _write_wav(wav_path, samples=(16384, 0, -16384, -16384), channels=2)
+
+    assert read_wav(wav_path).tolist() == [0.25, -0.5]
