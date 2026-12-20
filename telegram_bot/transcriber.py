@@ -4,6 +4,7 @@ import asyncio
 import logging
 import subprocess
 import time
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -59,14 +60,13 @@ class LocalWhisperTranscriber:
                 "vad_filter": True,
                 "task": self.task,
             }
-            audio: object = str(wav_file.name)
+            # Read the WAV ourselves rather than passing a path: faster-whisper's own
+            # decoder goes through PyAV, whose API changes between releases.
+            audio = read_wav(Path(wav_file.name))
             language_choice: dict[str, object] = {}
             if self.language:
                 transcribe_kwargs["language"] = self.language
             elif self.candidate_languages:
-                from faster_whisper import decode_audio
-
-                audio = decode_audio(str(wav_file.name), sampling_rate=16000)
                 detected, _, all_language_probs = model.detect_language(
                     audio=audio,
                     vad_filter=True,
@@ -126,6 +126,8 @@ class LocalWhisperTranscriber:
                 "1",
                 "-ar",
                 "16000",
+                "-c:a",
+                "pcm_s16le",
                 str(wav_path),
             ],
             check=True,
@@ -163,3 +165,18 @@ def choose_language(
     if sum(others.values()) / total >= switch_threshold:
         return max(others, key=others.__getitem__)
     return preferred if preferred in candidates else max(others, key=others.__getitem__)
+
+
+def read_wav(wav_path: Path):
+    """Return a 16-bit PCM WAV file as the float32 array Whisper expects."""
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as wav:
+        if wav.getsampwidth() != 2:
+            raise ValueError(f"Expected 16-bit PCM audio, got {wav.getsampwidth() * 8}-bit")
+        frames = wav.readframes(wav.getnframes())
+        channels = wav.getnchannels()
+    audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    if channels > 1:
+        audio = audio.reshape(-1, channels).mean(axis=1)
+    return audio
