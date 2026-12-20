@@ -1,8 +1,11 @@
 FROM python:3.12-slim
 
+# MALLOC_ARENA_MAX: fewer glibc malloc arenas for CTranslate2's worker threads. Measured
+# ~470 MiB lower peak and ~125 MiB less memory kept after transcribing.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    UV_CACHE_DIR=/tmp/uv-cache
+    UV_CACHE_DIR=/tmp/uv-cache \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 

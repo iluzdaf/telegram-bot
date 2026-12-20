@@ -8,7 +8,7 @@ Runtime environment variables:
 
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
 - `WEBHOOK_SECRET`: random secret used in `/webhook/{WEBHOOK_SECRET}`.
-- `WHISPER_MODEL_NAME`: defaults to `large-v3-turbo` in deploys and `small` in code.
+- `WHISPER_MODEL_NAME`: defaults to `large-v3-turbo` in deploys (`/models/large-v3-turbo` with `MODEL_BUCKET`) and `small` in code. A model name downloads from Hugging Face; a directory path loads that converted model directly.
 - `WHISPER_DEVICE`: defaults to `cpu`.
 - `WHISPER_COMPUTE_TYPE`: defaults to `int8`.
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
@@ -99,7 +99,29 @@ resources, so use the script above to change those or to rotate a secret. It
 needs a `GCP_SA_KEY` repository secret holding a service account key JSON for
 the project.
 
-To enable durable queueing, create a GCS bucket and Cloud Tasks queue, then pass
+### Whisper model from Cloud Storage
+
+By default the bot downloads the Whisper model from Hugging Face into
+`WHISPER_CACHE_DIR` (`/tmp/whisper`) at startup. On Cloud Run, files in `/tmp`
+live in memory, so the 1.6 GB `large-v3-turbo` model uses 1.6 GB of the
+instance's memory, and every cold start depends on Hugging Face being up.
+
+To read the model from your own bucket instead, upload it once and deploy with
+`MODEL_BUCKET`:
+
+```bash
+MODEL_BUCKET=my-whisper-models ./scripts/upload-whisper-model.sh
+MODEL_BUCKET=my-whisper-models ./scripts/deploy-cloud-run.sh
+```
+
+The upload script creates the bucket if needed and copies the model to
+`gs://$MODEL_BUCKET/models/large-v3-turbo`. The deploy script mounts
+`gs://$MODEL_BUCKET/models` read-only at `/models` (Cloud Storage FUSE, second
+generation execution environment) and sets `WHISPER_MODEL_NAME=/models/large-v3-turbo`.
+The Cloud Run service account needs read access to the bucket
+(`roles/storage.objectViewer`). Auto-deploys from `main` keep the mount.
+
+ create a GCS bucket and Cloud Tasks queue, then pass
 the queue settings at deploy time:
 
 ```bash
