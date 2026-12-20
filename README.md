@@ -8,12 +8,15 @@ Runtime environment variables:
 
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
 - `WEBHOOK_SECRET`: random secret used in `/webhook/{WEBHOOK_SECRET}`.
-- `WHISPER_MODEL_NAME`: defaults to `large-v3` in deploys and `small` in code.
+- `WHISPER_MODEL_NAME`: defaults to `large-v3-turbo` in deploys and `small` in code.
 - `WHISPER_DEVICE`: defaults to `cpu`.
 - `WHISPER_COMPUTE_TYPE`: defaults to `int8`.
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
 - `WHISPER_TASK`: defaults to `transcribe`.
 - `WHISPER_LANGUAGE`: optional language code. Leave empty for multilingual auto-detection.
+- `WHISPER_CANDIDATE_LANGUAGES`: defaults to `en,ms,id`. When `WHISPER_LANGUAGE` is empty, the bot runs Whisper's language check itself and only picks from these languages. Set it empty to use Whisper's own guess.
+- `WHISPER_PREFERRED_LANGUAGE`: defaults to `en`. The candidate the bot leans towards.
+- `WHISPER_LANGUAGE_SWITCH_THRESHOLD`: defaults to `0.8`. The other candidates together need at least this share of the candidates' probability before the bot picks one of them over the preferred language. Malaysian-accented English is often guessed as Malay with middling confidence; this keeps it in English. Raise it if English still comes out as Malay, lower it if Malay comes out as English.
 - `TMP_DIR`: defaults to `/tmp/telegram-bot`.
 - `LOG_LEVEL`: defaults to `INFO`.
 - `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.
@@ -39,7 +42,10 @@ UV_CACHE_DIR=.uv-cache uv run python -m telegram_bot.main
 The first transcription loads/downloads the Whisper model and can take a while.
 Leave `WHISPER_LANGUAGE` empty for multilingual use; the bot logs Whisper's
 detected language, language probability, audio duration, model name, and elapsed
-transcription time for accuracy comparisons.
+transcription time for accuracy comparisons. With candidate languages set, it also
+logs Whisper's raw guess (`whisper_raw_detected_language`), the candidates'
+probabilities (`whisper_candidate_language_probs`) and the language it chose
+(`whisper_chosen_language`), which is what to look at when tuning the threshold.
 
 To find a private or group chat ID, send this command to the bot:
 
@@ -76,7 +82,7 @@ Build and deploy with Google Cloud tooling configured:
 ./scripts/deploy-cloud-run.sh
 ```
 
-The script reads deploy config and secrets from the 1Password `Development` vault, syncs runtime secrets into Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Deploy defaults favor transcription accuracy with `WHISPER_MODEL_NAME=large-v3`, `8Gi` memory, `4` CPU, concurrency `1`, and a `3600` second Cloud Run timeout. Override defaults with environment variables:
+The script reads deploy config and secrets from the 1Password `Development` vault, syncs runtime secrets into Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Deploy defaults favor transcription accuracy with `WHISPER_MODEL_NAME=large-v3-turbo`, `8Gi` memory, `4` CPU, concurrency `1`, and a `3600` second Cloud Run timeout. Override defaults with environment variables:
 
 ```bash
 SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh

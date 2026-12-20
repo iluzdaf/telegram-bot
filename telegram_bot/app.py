@@ -60,6 +60,9 @@ def create_app(
         download_root=settings.whisper_cache_dir,
         task=settings.whisper_task,
         language=settings.whisper_language,
+        candidate_languages=settings.whisper_candidate_languages,
+        preferred_language=settings.whisper_preferred_language,
+        language_switch_threshold=settings.whisper_language_switch_threshold,
     )
     media_store = (
         GcsMediaStore(settings.media_bucket or "")

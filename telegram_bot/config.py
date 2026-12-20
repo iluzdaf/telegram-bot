@@ -25,6 +25,29 @@ def parse_allowed_chat_ids(raw_value: str) -> frozenset[int]:
     return frozenset(chat_ids)
 
 
+def parse_language_codes(raw_value: str) -> tuple[str, ...]:
+    codes: list[str] = []
+    for raw_code in raw_value.split(","):
+        code = raw_code.strip().lower()
+        if code and code not in codes:
+            codes.append(code)
+    return tuple(codes)
+
+
+def parse_threshold(raw_value: str) -> float:
+    try:
+        value = float(raw_value.strip() or "0.8")
+    except ValueError as exc:
+        raise ConfigError(
+            "WHISPER_LANGUAGE_SWITCH_THRESHOLD must be a number between 0 and 1"
+        ) from exc
+    if not 0 <= value <= 1:
+        raise ConfigError(
+            "WHISPER_LANGUAGE_SWITCH_THRESHOLD must be a number between 0 and 1"
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     telegram_bot_token: str
@@ -35,6 +58,9 @@ class Settings:
     whisper_cache_dir: str = "/tmp/whisper"
     whisper_task: str = "transcribe"
     whisper_language: str | None = None
+    whisper_candidate_languages: tuple[str, ...] = ("en", "ms", "id")
+    whisper_preferred_language: str = "en"
+    whisper_language_switch_threshold: float = 0.8
     tmp_dir: str = "/tmp/telegram-bot"
     log_level: str = "INFO"
     allowed_chat_ids: frozenset[int] = frozenset()
@@ -87,6 +113,16 @@ class Settings:
             whisper_task=os.getenv("WHISPER_TASK", "transcribe").strip()
             or "transcribe",
             whisper_language=os.getenv("WHISPER_LANGUAGE", "").strip() or None,
+            whisper_candidate_languages=parse_language_codes(
+                os.getenv("WHISPER_CANDIDATE_LANGUAGES", "en,ms,id")
+            ),
+            whisper_preferred_language=os.getenv(
+                "WHISPER_PREFERRED_LANGUAGE", "en"
+            ).strip()
+            or "en",
+            whisper_language_switch_threshold=parse_threshold(
+                os.getenv("WHISPER_LANGUAGE_SWITCH_THRESHOLD", "0.8")
+            ),
             tmp_dir=os.getenv("TMP_DIR", "/tmp/telegram-bot").strip()
             or "/tmp/telegram-bot",
             log_level=os.getenv("LOG_LEVEL", "INFO").strip() or "INFO",

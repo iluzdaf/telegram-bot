@@ -94,3 +94,85 @@ def test_local_whisper_transcriber_passes_configured_language(
     assert seen_kwargs["vad_filter"] is True
     assert seen_kwargs["task"] == "transcribe"
     assert seen_kwargs["language"] == "zh"
+
+
+def test_choose_language_keeps_english_when_malay_is_only_somewhat_likely() -> None:
+    from telegram_bot.transcriber import choose_language
+
+    probs = [("ms", 0.55), ("en", 0.30), ("id", 0.10), ("ja", 0.05)]
+
+    assert (
+        choose_language(
+            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
+        )
+        == "en"
+    )
+
+
+def test_choose_language_switches_when_malay_clearly_wins() -> None:
+    from telegram_bot.transcriber import choose_language
+
+    # Malay split between "ms" and "id" still counts together.
+    probs = [("ms", 0.50), ("id", 0.42), ("en", 0.05), ("ja", 0.03)]
+
+    assert (
+        choose_language(
+            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
+        )
+        == "ms"
+    )
+
+
+def test_choose_language_returns_none_without_candidate_weight() -> None:
+    from telegram_bot.transcriber import choose_language
+
+    assert (
+        choose_language(
+            [("ja", 1.0)], candidates=("en", "ms"), preferred="en", switch_threshold=0.8
+        )
+        is None
+    )
+
+
+def test_local_whisper_transcriber_forces_chosen_language(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    seen: dict[str, object] = {}
+    fake_audio = object()
+
+    class FakeWhisperModel:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def detect_language(self, audio, vad_filter: bool):
+            assert audio is fake_audio
+            assert vad_filter is True
+            return "ms", 0.6, [("ms", 0.6), ("en", 0.35), ("id", 0.05)]
+
+        def transcribe(self, audio, **kwargs):
+            seen["audio"] = audio
+            seen.update(kwargs)
+            return [SimpleNamespace(text="hello")], SimpleNamespace(language="en")
+
+    def fake_run(command: list[str], check: bool) -> None:
+        Path(command[-1]).write_bytes(b"fake-wav")
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "faster_whisper",
+        SimpleNamespace(
+            WhisperModel=FakeWhisperModel,
+            decode_audio=lambda path, sampling_rate: fake_audio,
+        ),
+    )
+    monkeypatch.setattr("telegram_bot.transcriber.subprocess.run", fake_run)
+
+    media_path = tmp_path / "note.ogg"
+    media_path.write_bytes(b"fake")
+    transcriber = LocalWhisperTranscriber(candidate_languages=("en", "ms", "id"))
+
+    assert transcriber._transcribe_sync(media_path) == "hello"
+    assert seen["audio"] is fake_audio
+    assert seen["language"] == "en"
+    assert seen["vad_filter"] is True
