@@ -16,13 +16,14 @@ WHISPER_MODEL_REPO="${WHISPER_MODEL_REPO:-mobiuslabsgmbh/faster-whisper-large-v3
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
-if ! gcloud storage buckets describe "gs://${MODEL_BUCKET}" >/dev/null 2>&1; then
+# Listing needs only object access, so this also works for a deploy account that can't manage buckets.
+if ! gcloud storage ls "gs://${MODEL_BUCKET}" >/dev/null 2>&1; then
   gcloud storage buckets create "gs://${MODEL_BUCKET}" \
     --location "${REGION}" \
     --uniform-bucket-level-access
 fi
 
-UV_CACHE_DIR="${UV_CACHE_DIR:-.uv-cache}" uv run python -c "
+uv run --no-project --with huggingface-hub python -c "
 import sys
 from huggingface_hub import snapshot_download
 snapshot_download(sys.argv[1], local_dir=sys.argv[2])
