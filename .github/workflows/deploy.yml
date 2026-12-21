@@ -3,6 +3,8 @@ name: Deploy
 # Redeploys the telegram-bot Cloud Run service whenever main changes, like go-recorder's deploy workflows.
 # Only the code changes: the service keeps its env vars, Secret Manager secrets, memory, CPU and timeout, so
 # 1Password and scripts/deploy-cloud-run.sh stay the way to change those (or to rotate a secret).
+# The exception is the Whisper model: when the MODEL_BUCKET repository variable is set, this uploads the model
+# to gs://$MODEL_BUCKET/models if it isn't there yet and mounts it at /models (see README).
 # The service URL doesn't change, so the Telegram webhook stays as it is.
 
 on:
@@ -13,6 +15,7 @@ on:
       - Dockerfile
       - pyproject.toml
       - uv.lock
+      - scripts/upload-whisper-model.sh
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -23,6 +26,8 @@ concurrency:
 env:
   SERVICE: telegram-bot
   REGION: asia-southeast1
+  MODEL_BUCKET: ${{ vars.MODEL_BUCKET }}
+  WHISPER_MODEL: large-v3-turbo
 
 jobs:
   pytest:
@@ -65,9 +70,38 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@v2
 
+      - uses: astral-sh/setup-uv@v7
+        if: env.MODEL_BUCKET != ''
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # One-time per model: later runs find it in the bucket and skip the 1.6 GB download.
+      - name: Upload Whisper model
+        if: env.MODEL_BUCKET != ''
+        run: |
+          if gcloud storage ls "gs://$MODEL_BUCKET/models/$WHISPER_MODEL/model.bin" >/dev/null 2>&1; then
+            echo "gs://$MODEL_BUCKET/models/$WHISPER_MODEL is already there."
+          else
+            ./scripts/upload-whisper-model.sh
+          fi
+
       # Builds on Cloud Build from the Dockerfile, like scripts/deploy-cloud-run.sh does.
       - name: Deploy
-        run: gcloud run deploy "$SERVICE" --source . --region "$REGION" --quiet
+        run: |
+          args=()
+          if [ -n "$MODEL_BUCKET" ]; then
+            # Same mount as scripts/deploy-cloud-run.sh: the bucket's models/ folder, read-only, at /models.
+            args=(
+              --execution-environment gen2
+              --clear-volumes
+              --clear-volume-mounts
+              --add-volume "name=models,type=cloud-storage,bucket=$MODEL_BUCKET,readonly=true,mount-options=only-dir=models"
+              --add-volume-mount "volume=models,mount-path=/models"
+              --update-env-vars "WHISPER_MODEL_NAME=/models/$WHISPER_MODEL"
+            )
+          fi
+          gcloud run deploy "$SERVICE" --source . --region "$REGION" --quiet "${args[@]}"
 
       # Cloud Run keeps paths ending in "z" (like /healthz) for itself, so this checks the new revision is serving
       # instead of calling the bot's /healthz.

@@ -8,7 +8,7 @@ Runtime environment variables:
 
 - `TELEGRAM_BOT_TOKEN`: Telegram bot token.
 - `WEBHOOK_SECRET`: random secret used in `/webhook/{WEBHOOK_SECRET}`.
-- `WHISPER_MODEL_NAME`: defaults to `large-v3-turbo` in deploys and `small` in code.
+- `WHISPER_MODEL_NAME`: defaults to `large-v3-turbo` in deploys (`/models/large-v3-turbo` with `MODEL_BUCKET`) and `small` in code. A model name downloads from Hugging Face; a directory path loads that converted model directly.
 - `WHISPER_DEVICE`: defaults to `cpu`.
 - `WHISPER_COMPUTE_TYPE`: defaults to `int8`.
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
@@ -98,6 +98,45 @@ deploy only changes the code: the service keeps its env vars, secrets and
 resources, so use the script above to change those or to rotate a secret. It
 needs a `GCP_SA_KEY` repository secret holding a service account key JSON for
 the project.
+
+### Whisper model from Cloud Storage
+
+By default the bot downloads the Whisper model from Hugging Face into
+`WHISPER_CACHE_DIR` (`/tmp/whisper`) at startup. On Cloud Run, files in `/tmp`
+live in memory, so the 1.6 GB `large-v3-turbo` model uses 1.6 GB of the
+instance's memory, and every cold start depends on Hugging Face being up.
+
+To read the model from your own bucket instead, do this one-time setup, then let
+the deploy workflow handle the rest:
+
+```bash
+BUCKET=cogent-silicon-274007-whisper-models
+gcloud storage buckets create "gs://$BUCKET" --location asia-southeast1 --uniform-bucket-level-access
+# The GitHub deploy account uploads the model.
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member serviceAccount:github-deploy@cogent-silicon-274007.iam.gserviceaccount.com \
+  --role roles/storage.objectAdmin
+# The bot's runtime account reads it. Find it with:
+#   gcloud run services describe telegram-bot --region asia-southeast1 --format 'value(spec.template.spec.serviceAccountName)'
+# (empty means the default PROJECT_NUMBER-compute@developer.gserviceaccount.com).
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
+  --member serviceAccount:RUNTIME_SERVICE_ACCOUNT \
+  --role roles/storage.objectViewer
+# Tell the deploy workflow which bucket to use.
+gh variable set MODEL_BUCKET --repo iluzdaf/telegram-bot --body "$BUCKET"
+```
+
+From then on, every deploy from `main` (or a manual run of the Deploy workflow)
+uploads the model to `gs://$MODEL_BUCKET/models/large-v3-turbo` if it isn't there
+yet, mounts `gs://$MODEL_BUCKET/models` read-only at `/models` (Cloud Storage
+FUSE, second generation execution environment), and sets
+`WHISPER_MODEL_NAME=/models/large-v3-turbo`. Without the `MODEL_BUCKET`
+variable, deploys work as before.
+
+`scripts/deploy-cloud-run.sh` does the same mount when run with `MODEL_BUCKET`
+set, and `scripts/upload-whisper-model.sh` uploads the model by hand.
+
+### Durable queueing
 
 To enable durable queueing, create a GCS bucket and Cloud Tasks queue, then pass
 the queue settings at deploy time:

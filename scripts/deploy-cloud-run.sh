@@ -12,6 +12,23 @@ TELEGRAM_BOT_TOKEN_SECRET="${TELEGRAM_BOT_TOKEN_SECRET:-telegram-bot-token}"
 WEBHOOK_SECRET_SECRET="${WEBHOOK_SECRET_SECRET:-telegram-webhook-secret}"
 CLOUD_TASKS_TASK_SECRET_SECRET="${CLOUD_TASKS_TASK_SECRET_SECRET:-telegram-cloud-tasks-task-secret}"
 
+# With MODEL_BUCKET set, the model is read from gs://$MODEL_BUCKET/models (see
+# scripts/upload-whisper-model.sh), mounted read-only at /models. Without it, the bot downloads
+# the model from Hugging Face into /tmp at startup, which on Cloud Run uses memory.
+MODEL_BUCKET="${MODEL_BUCKET:-}"
+MODEL_VOLUME_ARGS=()
+if [[ -n "${MODEL_BUCKET}" ]]; then
+  WHISPER_MODEL_NAME="${WHISPER_MODEL_NAME:-/models/large-v3-turbo}"
+  MODEL_VOLUME_ARGS=(
+    --execution-environment gen2
+    --clear-volumes
+    --clear-volume-mounts
+    --add-volume "name=models,type=cloud-storage,bucket=${MODEL_BUCKET},readonly=true,mount-options=only-dir=models"
+    --add-volume-mount "volume=models,mount-path=/models"
+  )
+fi
+WHISPER_MODEL_NAME="${WHISPER_MODEL_NAME:-large-v3-turbo}"
+
 ALLOWED_CHAT_IDS="${ALLOWED_CHAT_IDS:-$(op read "op://${OP_VAULT}/${ALLOWED_CHAT_IDS_ITEM}/allowed_chat_ids")}"
 ENV_FILE="$(mktemp)"
 CURL_CONFIG_FILE="$(mktemp)"
@@ -40,7 +57,7 @@ sync_secret_from_1password "op://${OP_VAULT}/${WEBHOOK_SECRET_ITEM}/credential" 
 sync_secret_from_1password "op://${OP_VAULT}/${CLOUD_TASKS_TASK_SECRET_ITEM}/password" "${CLOUD_TASKS_TASK_SECRET_SECRET}"
 
 {
-  printf 'WHISPER_MODEL_NAME: "%s"\n' "${WHISPER_MODEL_NAME:-large-v3-turbo}"
+  printf 'WHISPER_MODEL_NAME: "%s"\n' "${WHISPER_MODEL_NAME}"
   printf 'WHISPER_DEVICE: "%s"\n' "${WHISPER_DEVICE:-cpu}"
   printf 'WHISPER_COMPUTE_TYPE: "%s"\n' "${WHISPER_COMPUTE_TYPE:-int8}"
   printf 'WHISPER_TASK: "%s"\n' "${WHISPER_TASK:-transcribe}"
@@ -66,6 +83,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --timeout "${CLOUD_RUN_TIMEOUT:-3600}" \
   --no-cpu-throttling \
   --env-vars-file "${ENV_FILE}" \
+  ${MODEL_VOLUME_ARGS[@]+"${MODEL_VOLUME_ARGS[@]}"} \
   --set-secrets "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN_SECRET}:latest,WEBHOOK_SECRET=${WEBHOOK_SECRET_SECRET}:latest,CLOUD_TASKS_TASK_SECRET=${CLOUD_TASKS_TASK_SECRET_SECRET}:latest"
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --region "${REGION}" --format 'value(status.url)')"

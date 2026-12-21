@@ -17,7 +17,8 @@ COPY telegram_bot ./telegram_bot
 # Install the exact versions in uv.lock, so a rebuild can't pick up a new release
 # of a dependency (as happened with PyAV 19, which broke faster-whisper).
 RUN uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt \
-    && uv pip install --system -r /tmp/requirements.txt \
-    && uv pip install --system --no-deps .
+    && uv pip install --system --no-cache -r /tmp/requirements.txt \
+    && uv pip install --system --no-cache --no-deps . \
+    && rm -rf /tmp/uv-cache /tmp/requirements.txt
 
 CMD ["python", "-m", "telegram_bot.main"]
