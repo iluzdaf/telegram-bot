@@ -86,7 +86,7 @@ Build and deploy with Google Cloud tooling configured:
 ./scripts/deploy-cloud-run.sh
 ```
 
-The script reads deploy config and secrets from the 1Password `Development` vault, syncs runtime secrets into Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Deploy defaults favor transcription accuracy with `WHISPER_MODEL_NAME=large-v3-turbo`, `8Gi` memory, `4` CPU, concurrency `1`, and a `3600` second Cloud Run timeout. Override defaults with environment variables:
+The script reads deploy config and secrets from the 1Password `Development` vault, syncs runtime secrets into Google Secret Manager, deploys to Cloud Run, then sets the Telegram webhook. Deploy defaults favor transcription accuracy with `WHISPER_MODEL_NAME=large-v3-turbo`, `4Gi` memory with the model bucket mounted (`8Gi` with `MODEL_BUCKET=""`, since the model then sits in memory-backed `/tmp`), `4` CPU, concurrency `1`, and a `3600` second Cloud Run timeout. Override defaults with environment variables:
 
 ```bash
 SERVICE_NAME=my-service REGION=us-central1 ./scripts/deploy-cloud-run.sh
@@ -133,8 +133,14 @@ FUSE, second generation execution environment), and sets
 `WHISPER_MODEL_NAME=/models/large-v3-turbo`. Without the `MODEL_BUCKET`
 variable, deploys work as before.
 
-`scripts/deploy-cloud-run.sh` does the same mount when run with `MODEL_BUCKET`
-set, and `scripts/upload-whisper-model.sh` uploads the model by hand.
+With the model on the mount the bot idles at about 2 GiB (24–25% of 8 GiB in
+production), so 4 GiB is enough. Deploys from `main` keep the service's memory
+setting; `scripts/deploy-cloud-run.sh` sets it, to `4Gi` with the mount and `8Gi`
+without.
+
+`scripts/deploy-cloud-run.sh` does the same mount, using
+`cogent-silicon-274007-whisper-models` unless `MODEL_BUCKET` says otherwise
+(`MODEL_BUCKET=""` turns the mount off), and `scripts/upload-whisper-model.sh` uploads the model by hand.
 
 ### Durable queueing
 

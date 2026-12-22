@@ -12,10 +12,11 @@ TELEGRAM_BOT_TOKEN_SECRET="${TELEGRAM_BOT_TOKEN_SECRET:-telegram-bot-token}"
 WEBHOOK_SECRET_SECRET="${WEBHOOK_SECRET_SECRET:-telegram-webhook-secret}"
 CLOUD_TASKS_TASK_SECRET_SECRET="${CLOUD_TASKS_TASK_SECRET_SECRET:-telegram-cloud-tasks-task-secret}"
 
-# With MODEL_BUCKET set, the model is read from gs://$MODEL_BUCKET/models (see
-# scripts/upload-whisper-model.sh), mounted read-only at /models. Without it, the bot downloads
-# the model from Hugging Face into /tmp at startup, which on Cloud Run uses memory.
-MODEL_BUCKET="${MODEL_BUCKET:-}"
+# The model is read from gs://$MODEL_BUCKET/models (see scripts/upload-whisper-model.sh), mounted
+# read-only at /models. It defaults to the production bucket, matching the MODEL_BUCKET repository
+# variable the GitHub deploy uses. Set MODEL_BUCKET="" to download the model from Hugging Face into
+# /tmp at startup instead, which on Cloud Run uses memory.
+MODEL_BUCKET="${MODEL_BUCKET-cogent-silicon-274007-whisper-models}"
 MODEL_VOLUME_ARGS=()
 if [[ -n "${MODEL_BUCKET}" ]]; then
   WHISPER_MODEL_NAME="${WHISPER_MODEL_NAME:-/models/large-v3-turbo}"
@@ -28,6 +29,13 @@ if [[ -n "${MODEL_BUCKET}" ]]; then
   )
 fi
 WHISPER_MODEL_NAME="${WHISPER_MODEL_NAME:-large-v3-turbo}"
+# With the model on the bucket mount the bot idles at ~2 GiB, so 4Gi is enough. Downloading it into
+# the in-memory /tmp instead needs ~1.6 GiB more, so keep 8Gi there.
+if [[ -n "${MODEL_BUCKET}" ]]; then
+  CLOUD_RUN_MEMORY="${CLOUD_RUN_MEMORY:-4Gi}"
+else
+  CLOUD_RUN_MEMORY="${CLOUD_RUN_MEMORY:-8Gi}"
+fi
 
 ALLOWED_CHAT_IDS="${ALLOWED_CHAT_IDS:-$(op read "op://${OP_VAULT}/${ALLOWED_CHAT_IDS_ITEM}/allowed_chat_ids")}"
 ENV_FILE="$(mktemp)"
@@ -77,7 +85,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --source . \
   --region "${REGION}" \
   --allow-unauthenticated \
-  --memory "${CLOUD_RUN_MEMORY:-8Gi}" \
+  --memory "${CLOUD_RUN_MEMORY}" \
   --cpu "${CLOUD_RUN_CPU:-4}" \
   --concurrency "${CLOUD_RUN_CONCURRENCY:-1}" \
   --timeout "${CLOUD_RUN_TIMEOUT:-3600}" \
