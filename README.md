@@ -16,7 +16,7 @@ Runtime environment variables:
 - `WHISPER_LANGUAGE`: optional language code. Leave empty for multilingual auto-detection.
 - `WHISPER_CANDIDATE_LANGUAGES`: defaults to `en,ms,id`. When `WHISPER_LANGUAGE` is empty, the bot runs Whisper's language check itself and only picks from these languages. Set it empty to use Whisper's own guess.
 - `WHISPER_PREFERRED_LANGUAGE`: defaults to `en`. The candidate the bot leans towards.
-- `WHISPER_LANGUAGE_SWITCH_THRESHOLD`: defaults to `0.8`. The other candidates together need at least this share of the candidates' probability before the bot picks one of them over the preferred language. Malaysian-accented English is often guessed as Malay with middling confidence; this keeps it in English. Raise it if English still comes out as Malay, lower it if Malay comes out as English.
+- `WHISPER_LANGUAGE_SWITCH_THRESHOLD`: defaults to `0.8`. The other candidates together need at least this share of the candidates' probability before the bot picks one of them over the preferred language. Malaysian-accented English is often guessed as Malay with middling confidence; this keeps it in English. Raise it if English still comes out as Malay, lower it if Malay comes out as English. When Whisper's top guess is not one of the candidates (Chinese or Cantonese, say), the bot keeps that guess.
 - `TMP_DIR`: defaults to `/tmp/telegram-bot`.
 - `LOG_LEVEL`: defaults to `INFO`.
 - `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.

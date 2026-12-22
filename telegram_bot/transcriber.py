@@ -149,9 +149,18 @@ def choose_language(
     case the most likely of them wins. Grouping the others matters because
     Whisper splits Malay speech between "ms" and "id".
 
+    When Whisper's top guess is not a candidate at all (say Chinese or Cantonese),
+    the candidates are only being compared against each other, so that guess is
+    returned as it is.
+
     Returns None when Whisper gives no weight to any candidate, so the caller can
     fall back to Whisper's own guess.
     """
+    if all_language_probs:
+        top_language = max(all_language_probs, key=lambda item: item[1])[0]
+        if top_language not in candidates:
+            return top_language
+
     candidate_probs = {
         code: prob for code, prob in all_language_probs if code in candidates
     }

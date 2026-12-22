@@ -136,13 +136,11 @@ def test_choose_language_switches_when_malay_clearly_wins() -> None:
     )
 
 
-def test_choose_language_returns_none_without_candidate_weight() -> None:
+def test_choose_language_returns_none_without_any_probabilities() -> None:
     from telegram_bot.transcriber import choose_language
 
     assert (
-        choose_language(
-            [("ja", 1.0)], candidates=("en", "ms"), preferred="en", switch_threshold=0.8
-        )
+        choose_language([], candidates=("en", "ms"), preferred="en", switch_threshold=0.8)
         is None
     )
 
@@ -202,3 +200,29 @@ def test_read_wav_mixes_down_stereo(tmp_path: Path) -> None:
     _write_wav(wav_path, samples=(16384, 0, -16384, -16384), channels=2)
 
     assert read_wav(wav_path).tolist() == [0.25, -0.5]
+
+
+def test_choose_language_keeps_whisper_guess_outside_candidates() -> None:
+    from telegram_bot.transcriber import choose_language
+
+    probs = [("zh", 0.7), ("yue", 0.2), ("en", 0.06), ("ms", 0.04)]
+
+    assert (
+        choose_language(
+            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
+        )
+        == "zh"
+    )
+
+
+def test_choose_language_keeps_cantonese() -> None:
+    from telegram_bot.transcriber import choose_language
+
+    probs = [("yue", 0.5), ("zh", 0.4), ("en", 0.1)]
+
+    assert (
+        choose_language(
+            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
+        )
+        == "yue"
+    )
