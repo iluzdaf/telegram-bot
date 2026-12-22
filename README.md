@@ -14,9 +14,8 @@ Runtime environment variables:
 - `WHISPER_CACHE_DIR`: defaults to `/tmp/whisper`.
 - `WHISPER_TASK`: defaults to `transcribe`.
 - `WHISPER_LANGUAGE`: optional language code. Leave empty for multilingual auto-detection.
-- `WHISPER_CANDIDATE_LANGUAGES`: defaults to `en,ms,id`. When `WHISPER_LANGUAGE` is empty, the bot runs Whisper's language check itself and only picks from these languages. Set it empty to use Whisper's own guess.
-- `WHISPER_PREFERRED_LANGUAGE`: defaults to `en`. The candidate the bot leans towards.
-- `WHISPER_LANGUAGE_SWITCH_THRESHOLD`: defaults to `0.8`. The other candidates together need at least this share of the candidates' probability before the bot picks one of them over the preferred language. Malaysian-accented English is often guessed as Malay with middling confidence; this keeps it in English. Raise it if English still comes out as Malay, lower it if Malay comes out as English. When Whisper's top guess is not one of the candidates (Chinese or Cantonese, say), the bot keeps that guess.
+- `WHISPER_FALLBACK_LANGUAGE`: defaults to `en`. When `WHISPER_LANGUAGE` is empty, the bot runs Whisper's language check itself and uses Whisper's top language only if Whisper is sure of it; otherwise it transcribes in this language. Set it empty to always use Whisper's own guess.
+- `WHISPER_LANGUAGE_SWITCH_THRESHOLD`: defaults to `0.8`. How sure Whisper must be of a language other than the fallback before the bot uses it: its probability, counting close relatives together (Malay with Indonesian, Chinese with Cantonese, since Whisper splits the same speech between them). Malaysian-accented English is often guessed as Malay or Chinese with middling confidence; this keeps it in English. Raise it if English still comes out in another language, lower it if real Malay or Chinese notes come out as English.
 - `TMP_DIR`: defaults to `/tmp/telegram-bot`.
 - `LOG_LEVEL`: defaults to `INFO`.
 - `ALLOWED_CHAT_IDS`: optional comma-separated Telegram chat IDs. When empty, all chats are allowed.
@@ -42,9 +41,9 @@ UV_CACHE_DIR=.uv-cache uv run python -m telegram_bot.main
 The first transcription loads/downloads the Whisper model and can take a while.
 Leave `WHISPER_LANGUAGE` empty for multilingual use; the bot logs Whisper's
 detected language, language probability, audio duration, model name, and elapsed
-transcription time for accuracy comparisons. With candidate languages set, it also
-logs Whisper's raw guess (`whisper_raw_detected_language`), the candidates'
-probabilities (`whisper_candidate_language_probs`) and the language it chose
+transcription time for accuracy comparisons. With the fallback language set, it also
+logs Whisper's raw guess (`whisper_raw_detected_language`), its five most likely
+languages (`whisper_top_language_probs`) and the language it chose
 (`whisper_chosen_language`), which is what to look at when tuning the threshold.
 
 Logs are written as one JSON object per line, so Cloud Logging shows these fields

@@ -25,30 +25,25 @@ def test_settings_language_defaults(monkeypatch) -> None:
 
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token")
     monkeypatch.setenv("WEBHOOK_SECRET", "secret")
-    for name in (
-        "WHISPER_CANDIDATE_LANGUAGES",
-        "WHISPER_PREFERRED_LANGUAGE",
-        "WHISPER_LANGUAGE_SWITCH_THRESHOLD",
-    ):
+    for name in ("WHISPER_FALLBACK_LANGUAGE", "WHISPER_LANGUAGE_SWITCH_THRESHOLD"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("telegram_bot.config.load_dotenv", lambda: None)
 
     settings = Settings.from_env()
 
-    assert settings.whisper_candidate_languages == ("en", "ms", "id")
-    assert settings.whisper_preferred_language == "en"
+    assert settings.whisper_fallback_language == "en"
     assert settings.whisper_language_switch_threshold == 0.8
 
 
-def test_settings_empty_candidates_disables_language_choice(monkeypatch) -> None:
+def test_settings_empty_fallback_disables_language_choice(monkeypatch) -> None:
     from telegram_bot.config import Settings
 
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token")
     monkeypatch.setenv("WEBHOOK_SECRET", "secret")
-    monkeypatch.setenv("WHISPER_CANDIDATE_LANGUAGES", "")
+    monkeypatch.setenv("WHISPER_FALLBACK_LANGUAGE", "")
     monkeypatch.setattr("telegram_bot.config.load_dotenv", lambda: None)
 
-    assert Settings.from_env().whisper_candidate_languages == ()
+    assert Settings.from_env().whisper_fallback_language is None
 
 
 def test_parse_threshold_rejects_out_of_range() -> None:

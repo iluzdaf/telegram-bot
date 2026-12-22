@@ -19,7 +19,7 @@ def test_json_formatter_includes_extra_fields() -> None:
     line = JsonFormatter().format(
         _record(
             whisper_chosen_language="en",
-            whisper_candidate_language_probs={"en": 0.3, "ms": 0.6},
+            whisper_top_language_probs={"en": 0.3, "ms": 0.6},
         )
     )
     entry = json.loads(line)
@@ -28,7 +28,7 @@ def test_json_formatter_includes_extra_fields() -> None:
     assert entry["message"] == "Transcribed media"
     assert entry["logger"] == "telegram_bot.transcriber"
     assert entry["whisper_chosen_language"] == "en"
-    assert entry["whisper_candidate_language_probs"] == {"en": 0.3, "ms": 0.6}
+    assert entry["whisper_top_language_probs"] == {"en": 0.3, "ms": 0.6}
     assert "args" not in entry
     assert "levelno" not in entry
 

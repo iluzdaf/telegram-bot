@@ -26,8 +26,7 @@ class LocalWhisperTranscriber:
     download_root: str = "/tmp/whisper"
     task: str = "transcribe"
     language: str | None = None
-    candidate_languages: tuple[str, ...] = ()
-    preferred_language: str = "en"
+    fallback_language: str | None = None
     language_switch_threshold: float = 0.8
 
     def __post_init__(self) -> None:
@@ -66,23 +65,23 @@ class LocalWhisperTranscriber:
             language_choice: dict[str, object] = {}
             if self.language:
                 transcribe_kwargs["language"] = self.language
-            elif self.candidate_languages:
+            elif self.fallback_language:
                 detected, _, all_language_probs = model.detect_language(
                     audio=audio,
                     vad_filter=True,
                 )
                 chosen = choose_language(
                     all_language_probs,
-                    candidates=self.candidate_languages,
-                    preferred=self.preferred_language,
+                    fallback=self.fallback_language,
                     switch_threshold=self.language_switch_threshold,
                 )
                 language_choice = {
                     "whisper_raw_detected_language": detected,
-                    "whisper_candidate_language_probs": {
+                    "whisper_top_language_probs": {
                         code: round(prob, 4)
-                        for code, prob in all_language_probs
-                        if code in self.candidate_languages
+                        for code, prob in sorted(
+                            all_language_probs, key=lambda item: item[1], reverse=True
+                        )[:5]
                     },
                     "whisper_chosen_language": chosen,
                 }
@@ -134,46 +133,45 @@ class LocalWhisperTranscriber:
         )
 
 
+# Languages Whisper splits the same speech between. Their probabilities are added up
+# when judging how sure Whisper is: Malay speech is often scored as part "ms", part "id".
+LANGUAGE_FAMILIES: tuple[frozenset[str], ...] = (
+    frozenset({"ms", "id"}),
+    frozenset({"zh", "yue"}),
+)
+
+
 def choose_language(
     all_language_probs: Sequence[tuple[str, float]],
     *,
-    candidates: Sequence[str],
-    preferred: str,
+    fallback: str,
     switch_threshold: float,
 ) -> str | None:
-    """Pick a language from Whisper's probabilities, leaning towards `preferred`.
+    """Use Whisper's top language only when it's sure; otherwise use `fallback`.
 
-    Only the candidate languages are considered, and their probabilities are
-    rescaled to add up to 1. The preferred language wins unless the other
-    candidates together hold at least `switch_threshold` of that share, in which
-    case the most likely of them wins. Grouping the others matters because
-    Whisper splits Malay speech between "ms" and "id".
+    Any language other than `fallback` has to clear the same bar: Whisper's
+    probability for it, plus its close relatives in LANGUAGE_FAMILIES, must be at
+    least `switch_threshold`. Otherwise the note is transcribed in `fallback`.
+    Accented English that Whisper half-hears as Malay or Chinese stays English.
 
-    When Whisper's top guess is not a candidate at all (say Chinese or Cantonese),
-    the candidates are only being compared against each other, so that guess is
-    returned as it is.
-
-    Returns None when Whisper gives no weight to any candidate, so the caller can
-    fall back to Whisper's own guess.
+    Returns None when there are no probabilities, so the caller can fall back to
+    Whisper's own guess.
     """
-    if all_language_probs:
-        top_language = max(all_language_probs, key=lambda item: item[1])[0]
-        if top_language not in candidates:
-            return top_language
-
-    candidate_probs = {
-        code: prob for code, prob in all_language_probs if code in candidates
-    }
-    total = sum(candidate_probs.values())
-    if total <= 0:
+    if not all_language_probs:
         return None
+    probs = dict(all_language_probs)
+    top_language = max(probs, key=probs.__getitem__)
+    if top_language == fallback:
+        return fallback
 
-    others = {code: prob for code, prob in candidate_probs.items() if code != preferred}
-    if not others:
-        return preferred
-    if sum(others.values()) / total >= switch_threshold:
-        return max(others, key=others.__getitem__)
-    return preferred if preferred in candidates else max(others, key=others.__getitem__)
+    family = next(
+        (members for members in LANGUAGE_FAMILIES if top_language in members),
+        frozenset({top_language}),
+    )
+    confidence = sum(probs.get(code, 0.0) for code in family)
+    if confidence >= switch_threshold:
+        return top_language
+    return fallback
 
 
 def read_wav(wav_path: Path):

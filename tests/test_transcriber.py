@@ -109,42 +109,6 @@ def test_local_whisper_transcriber_passes_configured_language(
     assert seen_kwargs["language"] == "zh"
 
 
-def test_choose_language_keeps_english_when_malay_is_only_somewhat_likely() -> None:
-    from telegram_bot.transcriber import choose_language
-
-    probs = [("ms", 0.55), ("en", 0.30), ("id", 0.10), ("ja", 0.05)]
-
-    assert (
-        choose_language(
-            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
-        )
-        == "en"
-    )
-
-
-def test_choose_language_switches_when_malay_clearly_wins() -> None:
-    from telegram_bot.transcriber import choose_language
-
-    # Malay split between "ms" and "id" still counts together.
-    probs = [("ms", 0.50), ("id", 0.42), ("en", 0.05), ("ja", 0.03)]
-
-    assert (
-        choose_language(
-            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
-        )
-        == "ms"
-    )
-
-
-def test_choose_language_returns_none_without_any_probabilities() -> None:
-    from telegram_bot.transcriber import choose_language
-
-    assert (
-        choose_language([], candidates=("en", "ms"), preferred="en", switch_threshold=0.8)
-        is None
-    )
-
-
 def test_local_whisper_transcriber_forces_chosen_language(
     monkeypatch,
     tmp_path: Path,
@@ -177,7 +141,7 @@ def test_local_whisper_transcriber_forces_chosen_language(
 
     media_path = tmp_path / "note.ogg"
     media_path.write_bytes(b"fake")
-    transcriber = LocalWhisperTranscriber(candidate_languages=("en", "ms", "id"))
+    transcriber = LocalWhisperTranscriber(fallback_language="en")
 
     assert transcriber._transcribe_sync(media_path) == "hello"
     assert isinstance(seen["audio"], np.ndarray)
@@ -202,27 +166,42 @@ def test_read_wav_mixes_down_stereo(tmp_path: Path) -> None:
     assert read_wav(wav_path).tolist() == [0.25, -0.5]
 
 
-def test_choose_language_keeps_whisper_guess_outside_candidates() -> None:
+
+def _choose(probs, threshold=0.8):
     from telegram_bot.transcriber import choose_language
 
-    probs = [("zh", 0.7), ("yue", 0.2), ("en", 0.06), ("ms", 0.04)]
-
-    assert (
-        choose_language(
-            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
-        )
-        == "zh"
-    )
+    return choose_language(probs, fallback="en", switch_threshold=threshold)
 
 
-def test_choose_language_keeps_cantonese() -> None:
-    from telegram_bot.transcriber import choose_language
+def test_choose_language_keeps_english() -> None:
+    assert _choose([("en", 0.6), ("ms", 0.3), ("zh", 0.1)]) == "en"
 
-    probs = [("yue", 0.5), ("zh", 0.4), ("en", 0.1)]
 
-    assert (
-        choose_language(
-            probs, candidates=("en", "ms", "id"), preferred="en", switch_threshold=0.8
-        )
-        == "yue"
-    )
+def test_choose_language_falls_back_to_english_when_malay_is_unsure() -> None:
+    assert _choose([("ms", 0.55), ("en", 0.30), ("id", 0.10), ("ja", 0.05)]) == "en"
+
+
+def test_choose_language_keeps_malay_when_sure_counting_indonesian() -> None:
+    # Malay speech split between "ms" and "id" still counts together.
+    assert _choose([("ms", 0.50), ("id", 0.42), ("en", 0.05), ("ja", 0.03)]) == "ms"
+
+
+def test_choose_language_keeps_chinese_when_sure() -> None:
+    assert _choose([("zh", 0.92), ("yue", 0.03), ("en", 0.05)]) == "zh"
+
+
+def test_choose_language_counts_cantonese_with_chinese() -> None:
+    assert _choose([("yue", 0.5), ("zh", 0.4), ("en", 0.1)]) == "yue"
+
+
+def test_choose_language_falls_back_to_english_when_chinese_is_unsure() -> None:
+    assert _choose([("zh", 0.45), ("en", 0.40), ("ms", 0.15)]) == "en"
+
+
+def test_choose_language_treats_every_other_language_the_same() -> None:
+    assert _choose([("ja", 0.85), ("en", 0.15)]) == "ja"
+    assert _choose([("ja", 0.6), ("en", 0.4)]) == "en"
+
+
+def test_choose_language_returns_none_without_probabilities() -> None:
+    assert _choose([]) is None
